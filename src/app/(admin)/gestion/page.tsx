@@ -37,11 +37,7 @@ export default async function Clientes() {
       {clientes.length === 0 ? (
         <div className="mt-8 border-l-4 border-espera-borde bg-espera-tenue px-5 py-4">
           <p className="text-normal font-semibold text-espera">
-            Para que aparezca un cliente, compartile su carpeta al robot desde Drive.
-          </p>
-          <p className="mt-2 text-menudo text-espera">
-            Clic derecho en la carpeta → Compartir → pegar la dirección del robot →
-            permiso de Editor.
+            Todavía no hay clientes. Compartí su carpeta de Drive con el robot, como Editor.
           </p>
         </div>
       ) : (

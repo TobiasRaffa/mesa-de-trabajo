@@ -40,6 +40,42 @@ async function carpetaDeFinales(clienteId: string): Promise<string | null> {
   return encontrada?.id ?? null;
 }
 
+/**
+ * Lleva un archivo aprobado de su carpeta de trabajo a «Entregas finales».
+ *
+ * La gemela de `devolverDesdeFinales`. Nunca lanza: quien llama anota el
+ * resultado en la historia de la pieza.
+ */
+export async function moverAFinales(
+  clienteId: string,
+  archivoId: string,
+  carpetaDeTrabajo: string
+): Promise<ResultadoDeMudanza> {
+  try {
+    const finales = await carpetaDeFinales(clienteId);
+    if (!finales) {
+      return {
+        movida: false,
+        motivo: "El cliente no tiene la carpeta «Entregas finales» en Drive.",
+      };
+    }
+
+    const padres = (await metadatosArchivo(archivoId)).parents ?? [];
+    if (padres.includes(finales)) return { movida: true };
+    if (!padres.includes(carpetaDeTrabajo)) {
+      return { movida: false, motivo: "El archivo ya no está en su carpeta de trabajo." };
+    }
+
+    await moverArchivo(archivoId, carpetaDeTrabajo, finales);
+    return { movida: true };
+  } catch (error) {
+    return {
+      movida: false,
+      motivo: error instanceof Error ? error.message : "Drive no contestó.",
+    };
+  }
+}
+
 export type ResultadoDeMudanza =
   | { movida: true }
   | { movida: false; motivo: string };

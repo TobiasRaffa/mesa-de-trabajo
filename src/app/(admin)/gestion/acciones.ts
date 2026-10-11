@@ -66,7 +66,7 @@ import {
   RONDAS_INCLUIDAS_POR_DEFECTO,
 } from "@/dominio/pieza";
 import { avisar } from "@/lib/avisar";
-import { devolverDesdeFinales } from "@/lib/entregasFinales";
+import { devolverDesdeFinales, moverAFinales } from "@/lib/entregasFinales";
 import {
   anotar,
   cambiarPieza,
@@ -881,6 +881,49 @@ export async function reabrirPieza(
 
   revalidatePath("/gestion", "layout");
   return { ok: true, motivo: "La pieza volvió a manos del cliente." };
+}
+
+/**
+ * Pasa una pieza aprobada a «Entregas finales».
+ *
+ * El cliente aprobó y la pieza quedaba en la columna de aprobados hasta que
+ * alguien moviera el archivo a mano en Drive. Esto lo mueve desde acá: el
+ * archivo de la vuelta aprobada va a «Entregas finales» y la pieza queda
+ * entregada. Si Drive no contesta, no se marca nada y se dice por qué.
+ */
+export async function pasarAFinales(
+  carpetaId: string,
+  piezaId: string
+): Promise<ResultadoDePieza> {
+  if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
+  const cual = await laPieza(carpetaId, piezaId);
+  if (!cual) return { ok: false, motivo: "No encontré esa pieza." };
+  if (cual.estado.estado !== "final") {
+    return { ok: false, motivo: "Solo se pasa a entregas finales una pieza aprobada." };
+  }
+  if (cual.estado.mudada) return { ok: true, motivo: "Ya estaba en entregas finales." };
+
+  const cliente = await clienteDeMiCarpeta(carpetaId);
+  if (!cliente) return { ok: false, motivo: "No encontré el cliente de esta carpeta." };
+
+  // Primero Drive, fuera de la transición: mover un archivo tiene efecto y la
+  // transición puede reintentarse. Con el resultado en la mano, se anota.
+  const mudanza = await moverAFinales(cliente.id, cual.archivoActual, carpetaId);
+  const anotado = await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
+    commit: mudanza.movida
+      ? anotar(
+          { ...actual, mudada: true, archivoMudado: cual.archivoActual },
+          "movida_a_finales",
+          "La aplicación"
+        )
+      : anotar(actual, "no_se_pudo_mover", "La aplicación", mudanza.motivo),
+  }));
+  if ("abort" in anotado) return { ok: false, motivo: anotado.abort };
+
+  revalidatePath("/gestion", "layout");
+  return mudanza.movida
+    ? { ok: true, motivo: "Pasó a entregas finales." }
+    : { ok: false, motivo: mudanza.motivo };
 }
 
 /**

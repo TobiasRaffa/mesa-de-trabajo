@@ -39,6 +39,7 @@ import {
   abrirCarpeta,
   habilitarExtraDePieza,
   historiaDeCarpeta,
+  pasarAFinales,
   unirConLaOtra,
 } from "@/app/(admin)/gestion/acciones";
 import { DetalleDePieza } from "@/admin/DetalleDePieza";
@@ -286,7 +287,7 @@ export function ResumenDeTrabajo({
           role="dialog"
           aria-modal="true"
           aria-label={`${c.cliente}: ${c.carpeta}`}
-          className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
+          className="flex max-h-[88dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
         >
           {/*
             El encabezado: qué se está mirando y cómo salir. Nada más que eso.
@@ -406,8 +407,8 @@ export function ResumenDeTrabajo({
           */}
           {pieza && (
             <footer
-              className={`grid gap-2 overflow-y-auto border-t-2 border-tinta bg-lienzo px-5 py-3
-                         pb-[calc(0.75rem+env(safe-area-inset-bottom))] [scrollbar-gutter:stable]
+              className={`grid shrink-0 gap-2 border-t-2 border-tinta bg-lienzo px-5 py-3
+                         pb-[calc(0.75rem+env(safe-area-inset-bottom))]
                          sm:pb-3 ${COLUMNAS}`}
             >
               {/* **Los de mirar, del ancho de la imagen.** Van en la misma
@@ -524,6 +525,15 @@ export function ResumenDeTrabajo({
                       Falta una vuelta nueva
                     </span>
                   )}
+
+                {pieza.estado === "final" && !pieza.mudada && (
+                  <PasarAFinales
+                    key={pieza.id}
+                    carpetaId={c.carpetaId}
+                    piezaId={pieza.id}
+                    onHecho={recargar}
+                  />
+                )}
 
                 <Boton variante="contorno" onClick={() => setConfigurando(pieza.id)}>
                   <IconoConfig />
@@ -772,8 +782,7 @@ function Unir({
   return (
     <div className="border-l-4 border-alerta bg-alerta-tenue px-3 py-2">
       <p className="text-menudo font-semibold text-alerta">
-        Hay otro trabajo en esta carpeta que también se llama «{pieza.nombre}», en otro
-        formato. Si son el mismo, unilos; si de verdad son dos, dejalo así.
+        Hay otro trabajo que también se llama «{pieza.nombre}».
       </p>
 
       {!seguro ? (
@@ -791,7 +800,7 @@ function Unir({
             {pieza.versiones.length === 1
               ? "Este archivo va a pasar a ser la vuelta siguiente"
               : `Estos ${pieza.versiones.length} archivos van a pasar a ser las vueltas siguientes`}{" "}
-            del otro. Queda anotado acá: en Drive no se renombra nada.
+            del otro.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button
@@ -941,5 +950,51 @@ function Vuelta({
         </span>
       )}
     </a>
+  );
+}
+
+/**
+ * El cliente aprobó: lleva el archivo aprobado a «Entregas finales» en Drive.
+ *
+ * Mismo esquema que «Otorgar revisión extra»: si Drive no deja, lo dice al
+ * lado y la pieza queda como estaba.
+ */
+function PasarAFinales({
+  carpetaId,
+  piezaId,
+  onHecho,
+}: {
+  carpetaId: string;
+  piezaId: string;
+  onHecho: () => void;
+}) {
+  const [yendo, setYendo] = useState(false);
+  const [dicho, setDicho] = useState<string | null>(null);
+
+  return (
+    <>
+      {dicho && (
+        <span aria-live="polite" className="text-menudo font-semibold text-tinta-suave">
+          {dicho}
+        </span>
+      )}
+      <Boton
+        disabled={yendo}
+        onClick={async () => {
+          setYendo(true);
+          try {
+            const r = await pasarAFinales(carpetaId, piezaId);
+            setDicho(r.motivo);
+            if (r.ok) onHecho();
+          } catch {
+            setDicho("No se pudo. Probá de nuevo.");
+          } finally {
+            setYendo(false);
+          }
+        }}
+      >
+        {yendo ? "Pasando…" : "Pasar a entregas finales"}
+      </Boton>
+    </>
   );
 }

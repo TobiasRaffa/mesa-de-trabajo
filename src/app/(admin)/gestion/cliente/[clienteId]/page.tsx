@@ -123,12 +123,6 @@ function Numeros({ de }: { de: Estadisticas }) {
     { cifra: String(de.aprobadas), que: de.aprobadas === 1 ? "aprobada" : "aprobadas" },
     { cifra: String(de.enJuego), que: "en juego" },
     { cifra: String(de.vueltasPromedio), que: "vueltas por pieza" },
-    { cifra: String(de.conMasDeDosVueltas), que: "con más de 2 vueltas" },
-    { cifra: String(de.revisionesExtra), que: "revisiones extra" },
-    {
-      cifra: de.diasParaDecidir === null ? "—" : String(de.diasParaDecidir),
-      que: "días para decidir",
-    },
   ];
 
   return (

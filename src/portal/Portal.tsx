@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Evento, Pieza } from "@/dominio/pieza";
 import { Ampliada, type Lamina } from "@/ui/Ampliada";
 import { Boton, BotonEnlace } from "@/ui/Boton";
-import { Calendario, mismoMes, otroMes, type PiezaEnCalendario } from "@/ui/Calendario";
+import { Calendario, otroMes, type PiezaEnCalendario } from "@/ui/Calendario";
 import {
   IconoDescargar,
   IconoDrive,
@@ -600,9 +600,6 @@ function Revision({
   // hora del navegador, desde Sídney el título nombraba el mes anterior.
   const moverMes = (paso: -1 | 1) => setMesVisible(otroMes(mes, paso));
 
-  /** Piezas fechadas fuera del mes que se está mirando. */
-  const enOtrosMeses = conFecha.filter((p) => !mismoMes(p.publicaEl!, mes));
-
   const abiertaIndice = piezas.findIndex((p) => p.id === abierta);
   const piezaAbierta = abiertaIndice >= 0 ? piezas[abiertaIndice] : null;
 
@@ -985,14 +982,7 @@ function Revision({
                 piezas={conFecha.map(enCalendario)}
                 onAbrir={abrirPieza}
               />
-              {enOtrosMeses.length > 0 && (
-                <p className="mt-3 text-menudo text-apagado">
-                  {enOtrosMeses.length === 1
-                    ? "Hay 1 pieza"
-                    : `Hay ${enOtrosMeses.length} piezas`}{" "}
-                  en otros meses.
-                </p>
-              )}
+              {/* «Hay N en otros meses» ya lo dice el calendario. */}
             </>
           ) : (
             <div className="flex flex-col gap-8">

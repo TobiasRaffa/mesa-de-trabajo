@@ -133,10 +133,6 @@ export default async function Admin() {
                 ? `${quienesPiden} no puede entrar y pidió que le reinicien la contraseña.`
                 : `${quienesPiden} pidieron que les reinicien la contraseña.`}
             </p>
-            <p className="mt-1 text-menudo text-alerta">
-              En su fila está «Reiniciar contraseña»: eligen una nueva la
-              próxima vez que entren.
-            </p>
           </div>
         )}
 

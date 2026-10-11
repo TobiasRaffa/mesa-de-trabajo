@@ -330,8 +330,7 @@ export function ArmarCalendario({ carpetaId, piezas, visible = true }: Props) {
 
       {editando && (
         <p className="mt-4 border-l-4 border-espera-borde bg-espera-tenue px-4 py-3 text-menudo text-espera">
-          Arrastrá las piezas hasta el día que salen. Sin mouse: tocá una pieza de abajo
-          para elegirla y después tocá el día. Nada se guarda hasta que aprietes Guardar.
+          Arrastrá cada pieza a su día, o tocá la pieza y después el día.
         </p>
       )}
 
@@ -501,9 +500,6 @@ export function ArmarCalendario({ carpetaId, piezas, visible = true }: Props) {
           </p>
         ) : (
           <>
-          <p className="mt-1 text-menudo text-apagado">
-            Estas no le aparecen al cliente en el calendario hasta que tengan día.
-          </p>
           <ul className="mt-4 flex flex-wrap gap-2">
             {sinFecha.map((pieza) => {
               const activa = elegida === pieza.id;

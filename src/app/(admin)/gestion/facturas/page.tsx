@@ -94,8 +94,7 @@ export default async function Facturas() {
 
                 {c.fallo ? (
                   <p className="mt-3 border-l-4 border-alerta bg-alerta-tenue px-4 py-3 text-menudo font-semibold text-alerta">
-                    No pude leer Drive para este cliente. No quiere decir que no
-                    tenga facturas: quiere decir que no sé.
+                    No se pudo leer Drive para este cliente.
                   </p>
                 ) : (
                   <ul className="mt-2">

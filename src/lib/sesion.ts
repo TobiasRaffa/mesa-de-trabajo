@@ -39,7 +39,7 @@ import {
   seccionesDePersona,
   type Persona,
 } from "@/lib/equipo";
-import { alcanzaA, seccionesDe, type Alcance, type Seccion } from "@/dominio/roles";
+import { alcanzaA, type Alcance, type Seccion } from "@/dominio/roles";
 import { NOMBRE_DE_LA_AGENCIA } from "@/dominio/agencia";
 
 /** Cómo se firma lo que no lo manda una persona identificada. */

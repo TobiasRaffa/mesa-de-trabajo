@@ -595,7 +595,6 @@ function CodigoDeAlta({ persona, codigo }: { persona: Persona; codigo: string | 
         {/* Se dicta o se pega en un chat: seleccionarlo a mano en una fila
             apretada es de las cosas que más se erran. */}
         <Copiar texto={codigo} />
-        <span className="text-apagado">código de alta</span>
       </p>
     );
   }

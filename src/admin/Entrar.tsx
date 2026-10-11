@@ -115,7 +115,7 @@ export function Entrar({ volver }: {
         className="mt-6"
         onClick={() => setConCodigo(true)}
       >
-        Es mi primera vez: tengo un código de alta
+Primera vez: tengo un código
       </Boton>
 
       {pedido?.ok ? (
@@ -150,10 +150,6 @@ function Estreno({
 
   return (
     <Marco titulo="Primera vez">
-      <p className="mt-4 text-menudo text-apagado">
-        Escribí el código de alta que te pasaron y elegí tu contraseña.
-      </p>
-
       <form action={mandar} className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="volver" value={volver} />
 

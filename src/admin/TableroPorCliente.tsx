@@ -25,7 +25,7 @@
 // único sobre lo que se puede hacer algo ahora.
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { EncabezadoDePagina } from "@/admin/EncabezadoDePagina";
 import { Plegable } from "@/admin/Plegable";
 import { MensajesSinLeer } from "@/admin/MensajesSinLeer";
@@ -162,7 +162,6 @@ export function TableroPorCliente({
    * abre un link a un trabajo puntual, de los que se pasan por chat»: ese link
    * no se podía generar desde ningún lado.
    */
-  const router = useRouter();
   const enLaDireccion = useSearchParams();
   const abierto = enLaDireccion.get("trabajo");
   const piezaAbierta = enLaDireccion.get("pieza") ?? undefined;
@@ -189,9 +188,16 @@ export function TableroPorCliente({
     const params = new URLSearchParams();
     params.set("trabajo", carpeta.carpetaId);
     if (pieza) params.set("pieza", pieza);
-    // `push` y no `replace`: así «atrás» cierra la ventana en vez de irse del
-    // tablero, que es lo que cualquiera espera del botón de atrás.
-    router.push(`/gestion/tablero?${params}`, { scroll: false });
+    // `pushState` y no `replace`: así «atrás» cierra la ventana en vez de irse
+    // del tablero. Y `pushState` y no `router.push`: el router le volvía a
+    // pedir la pantalla entera al servidor —que lee Drive— solo para abrir o
+    // cerrar una ventana, y la cruz tardaba tanto que parecía no andar. Next
+    // escucha estos cambios y `useSearchParams` se entera igual.
+    window.history.pushState(null, "", `/gestion/tablero?${params}`);
+  }
+
+  function cerrar() {
+    window.history.pushState(null, "", "/gestion/tablero");
   }
 
   /**
@@ -306,7 +312,7 @@ export function TableroPorCliente({
           carpeta={mirando}
           soloPieza={piezaAbierta}
           equipo={equipo}
-          onCerrar={() => router.push("/gestion/tablero", { scroll: false })}
+          onCerrar={cerrar}
         />
       )}
     </>

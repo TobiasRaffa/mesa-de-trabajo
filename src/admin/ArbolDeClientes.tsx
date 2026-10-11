@@ -940,12 +940,8 @@ function FilaCarpeta({
                     ` · ${carpeta.terminadas} aprobada${
                       carpeta.terminadas === 1 ? "" : "s"
                     }`}
-                  {/* **El plazo, solo donde describe algo que está pasando.**
-                      Se escribía siempre: una carpeta vacía y una con todo
-                      aprobado decían «7 días de revisión» sobre nada. */}
-                  {" · "}
-                  {carpeta.diasQueCorren}{" "}
-                  {carpeta.diasQueCorren === 1 ? "día" : "días"} de revisión
+                  {/* Los días de revisión van en la configuración de la
+                      carpeta: en la fila solo lo que está pasando. */}
                 </>
               )}
               {/* Quién la lleva, y nada cuando no la lleva nadie: «sin
@@ -1223,10 +1219,12 @@ function FilaArchivo({
             {/* **Y el reloj solo mientras haya un reloj.** Una pieza aprobada o
                 caída no vence: decía «vence el 11 oct» debajo de la pastilla
                 «Aprobada», que es una fecha que ya no va a pasar nada. */}
+            {/* Solo el vencimiento, cuando le toca al cliente: el plazo que le
+                va a tocar está en la configuración de la pieza. */}
             {sigueEnJuego(archivo.estado) &&
-              (laTenemosNosotros(archivo.estado) || !archivo.vence
-                ? `${archivo.diasQueCorren} ${archivo.diasQueCorren === 1 ? "día" : "días"} de revisión · `
-                : `vence el ${enPalabrasElDia(archivo.vence)} · `)}
+              !laTenemosNosotros(archivo.estado) &&
+              archivo.vence &&
+              `vence el ${enPalabrasElDia(archivo.vence)} · `}
             {archivo.publicaEl && `${cuandoSePublica(archivo.publicaEl)} · `}
             {archivo.responsableA}
           </span>
