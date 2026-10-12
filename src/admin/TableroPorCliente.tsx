@@ -46,6 +46,7 @@ import { laTenemosNosotros } from "@/dominio/pieza";
 import { IconoFlecha } from "@/ui/Icono";
 import type { Persona } from "@/lib/equipo";
 import { Miniatura } from "@/ui/Miniatura";
+import { Pastilla } from "@/ui/Pastilla";
 import { tonoDeEspera, tonoDelNombre } from "@/ui/tonos";
 import { masVieja, AVISA_DESDE, ALARMA_DESDE } from "@/dominio/espera";
 import { urlDeMiniatura } from "@/lib/miniaturas";
@@ -210,11 +211,6 @@ export function TableroPorCliente({
    * está viendo.
    */
   const vencidas = aLaVista.filter((c) => c.vencida);
-  // **Lo que falta hacer, sin contar lo que ya está hecho y sin entregar.** Se
-  // sumaba `enAgencia` entero, que incluye las piezas terminadas esperando el
-  // botón «Entregar»: el encabezado decía «5 para hacer» mientras la columna
-  // «A cargo nuestro» mostraba 0 y «Nada por acá».
-  const paraHacer = aLaVista.reduce((t, c) => t + Math.max(0, c.enAgencia - c.sinEntregar), 0);
   const sinEntregar = aLaVista.reduce((t, c) => t + c.sinEntregar, 0);
 
   return (
@@ -223,21 +219,15 @@ export function TableroPorCliente({
         titulo="Tablero"
         alLado={
           <>
-            <p className="text-menudo text-apagado">
-              {aLaVista.length} {aLaVista.length === 1 ? "trabajo" : "trabajos"}
-              {paraHacer > 0 && (
-                <span className="font-bold text-acento">
-                  {" · "}
-                  {paraHacer} {paraHacer === 1 ? "pieza" : "piezas"} para hacer
-                </span>
-              )}
-              {sinEntregar > 0 && (
-                <span className="font-bold text-acento">
-                  {" · "}
-                  {sinEntregar} sin entregar
-                </span>
-              )}
-            </p>
+            {/* **Una sola cifra, la que se resuelve con un clic.** Decía
+                «12 trabajos · 5 piezas para hacer · 3 sin entregar», y las
+                tres ya estaban abajo: el total es la suma de los contadores
+                de las columnas, y «para hacer» es el de «A cargo nuestro».
+                Lo que el encabezado agrega es lo que está hecho y nadie
+                mandó, que es lo primero que conviene despachar. */}
+            {sinEntregar > 0 && (
+              <p className="text-menudo font-bold text-acento">{sinEntregar} sin entregar</p>
+            )}
             {campana}
           </>
         }
@@ -336,16 +326,24 @@ function Columna({
   return (
     // `min-w-0` para que un nombre largo no ensanche la columna y saque la
     // página de ancho. Ya pasó en el portal.
-    <section className={`min-w-0 border-t-4 pt-4 ${filo}`}>
+    // **Vacía, se apaga el filo y nada más.** Se apagaba todo el encabezado
+    // con `opacity-45`, y el título gris al 45 % quedaba por debajo de
+    // cualquier contraste legible: había que adivinar qué columna era. El
+    // filo de color es lo que hace saltar a la vista una columna; sacándoselo
+    // a las vacías, las que tienen trabajo saltan igual y todas se leen.
+    <section className={`min-w-0 border-t-4 pt-4 ${trabajos === 0 ? "border-linea" : filo}`}>
       {/*
         **El número cuenta trabajos, no clientes.** Contaba clientes, y era la
         clase de dato que parece información y engaña: «Lo tiene el cliente: 1»
         con tres trabajos adentro de ese cliente. Lo que se pregunta mirando
         una columna es cuánto hay ahí, y cuánto hay son trabajos.
       */}
-      <div className={`flex items-baseline justify-between gap-3 ${trabajos === 0 ? "opacity-45" : ""}`}>
-        <h2 className="text-menudo font-extrabold tracking-wide">{titulo}</h2>
-        <span className="cifras text-guia font-extrabold leading-none text-apagado">
+      {/* **El título más grande que el número.** Estaba al revés —el título en
+          letra menuda y el contador en guía—, y lo que se leía primero en cada
+          columna era una cifra suelta sin saber de qué. */}
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-guia font-extrabold tracking-wide">{titulo}</h2>
+        <span className="cifras text-normal font-extrabold leading-none text-apagado">
           {trabajos}
         </span>
       </div>
@@ -376,19 +374,21 @@ function Columna({
                 // llega hasta ahí, hay que leer renglón por renglón para
                 // encontrarlo.
                 titulo={
-                  <span className="inline-flex items-center gap-2">
-                    <span className={`text-normal ${tonoDelNombre(esperaDelCliente(c))}`}>
-                      {c.cliente}
-                    </span>
-                    {/* Los mensajes sin leer van pegados al nombre, a la
-                        derecha: son del cliente, no de sus trabajos. Los
-                        mensajes son del cliente entero, así que el mismo
-                        número viene repetido en todas sus carpetas. */}
-                    <MensajesSinLeer
-                      cuantos={c.carpetas[0]?.sinLeer ?? 0}
-                      clienteId={c.clienteId}
-                    />
+                  <span className={`text-normal ${tonoDelNombre(esperaDelCliente(c))}`}>
+                    {c.cliente}
                   </span>
+                }
+                // **Los mensajes sin leer, al lado y no adentro.** Iban pegados
+                // al nombre, adentro del botón que abre al cliente: un enlace
+                // adentro de un botón, que es HTML inválido y obligaba al globo
+                // a fingir ser un enlace. `alLado` es el lugar del plegable para
+                // lo que no abre ni cierra. Son del cliente entero, así que el
+                // mismo número viene repetido en todas sus carpetas.
+                alLado={
+                  <MensajesSinLeer
+                    cuantos={c.carpetas[0]?.sinLeer ?? 0}
+                    clienteId={c.clienteId}
+                  />
                 }
                 resumen={<Senales cliente={c} />}
                 // **Cerrado de entrada, siempre.** Se abría solo con pocos
@@ -423,13 +423,16 @@ function Columna({
  * saber si había algo que atender había que abrir cliente por cliente —o sea,
  * volver a la lista larga que el tablero vino a reemplazar—.
  *
- * Se dicen tres cosas y no más, y son las tres que hacen que alguien se
- * levante de la silla: **algo vencido**, **algo sin entregar** y **mensajes
- * sin leer**. El resto —cuántas piezas, quién lo lleva, cuándo vence— aparece
- * al abrir, que es cuando importa.
+ * **Una señal sola, la más grave.** Se ponían todas juntas —«2 trabajos · 5
+ * días con nosotros · vencido · por vencer · 3 piezas»— y el mismo reloj
+ * aparecía dos o tres veces por cliente, más el nombre en rojo, más el número
+ * de cada renglón al abrir. Cinco pastillas no se barren con la vista: se
+ * leen. Lo que hace falta desde afuera es saber si hay que abrir, y para eso
+ * alcanza con lo peor; el resto aparece al abrir, que es cuando importa.
+ *
+ * Y sin «N trabajos»: el contador de la columna ya lo resume.
  */
 function Senales({ cliente }: { cliente: PorCliente }) {
-  const cuantos = cliente.carpetas.length;
   const vencidos = cliente.carpetas.filter((c) => c.vencida).length;
   const porVencer = cliente.carpetas.filter((c) => c.porVencer).length;
   const sinEntregar = cliente.carpetas.reduce((n, c) => n + c.sinEntregar, 0);
@@ -441,38 +444,38 @@ function Senales({ cliente }: { cliente: PorCliente }) {
   // único que hacía falta saber desde afuera.
   const masVieja = esperaDelCliente(cliente);
 
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span>
-        {cuantos} {cuantos === 1 ? "trabajo" : "trabajos"}
-      </span>
-      {/* Desde los dos días avisa y desde los tres alarma, igual que adentro:
-          un número que cambia de color según dónde se lo mire no es una
-          señal, es una sorpresa. */}
-      {masVieja !== null && masVieja >= AVISA_DESDE && (
-        <Senal tono={masVieja >= ALARMA_DESDE ? "alerta" : "espera"}>
-          {masVieja} {masVieja === 1 ? "día" : "días"} con nosotros
-        </Senal>
-      )}
-      {vencidos > 0 && (
-        <Senal tono="alerta">
-          {vencidos === 1 ? "vencido" : `${vencidos} vencidos`}
-        </Senal>
-      )}
-      {/* Naranja: todavía se llega, pero hay que moverse hoy. Rojo y naranja
-          conviven —un cliente puede tener uno de cada—, así que no es un
-          «si no». */}
-      {porVencer > 0 && (
-        <Senal tono="espera">
-          {porVencer === 1 ? "por vencer" : `${porVencer} por vencer`}
-        </Senal>
-      )}
-      {/* Con la unidad, que es lo que faltaba: el título de la columna ya dice
-          «Sin entregar», así que el número suelto repetía la palabra en vez de
-          decir de qué son. */}
-      {sinEntregar > 0 && <Senal tono="acento">{sinEntregar} piezas</Senal>}
-    </span>
-  );
+  // De más grave a menos: lo vencido ya pasó, lo que está quieto hace tres
+  // días alarma, lo que vence pronto todavía se llega, y lo que está sin
+  // entregar se resuelve con un botón. Desde los dos días avisa y desde los
+  // tres alarma, igual que adentro: un número que cambia de color según dónde
+  // se lo mire no es una señal, es una sorpresa.
+  if (vencidos > 0) {
+    return <Senal tono="alerta">{vencidos === 1 ? "vencido" : `${vencidos} vencidos`}</Senal>;
+  }
+  if (masVieja !== null && masVieja >= ALARMA_DESDE) {
+    return (
+      <Senal tono="alerta">
+        {masVieja} {masVieja === 1 ? "día" : "días"} con nosotros
+      </Senal>
+    );
+  }
+  if (porVencer > 0) {
+    return (
+      <Senal tono="espera">{porVencer === 1 ? "por vencer" : `${porVencer} por vencer`}</Senal>
+    );
+  }
+  if (masVieja !== null && masVieja >= AVISA_DESDE) {
+    return (
+      <Senal tono="espera">
+        {masVieja} {masVieja === 1 ? "día" : "días"} con nosotros
+      </Senal>
+    );
+  }
+  // Con la unidad, que es lo que faltaba: el título de la columna ya dice
+  // «Sin entregar», así que el número suelto repetía la palabra en vez de
+  // decir de qué son.
+  if (sinEntregar > 0) return <Senal tono="acento">{sinEntregar} piezas</Senal>;
+  return null;
 }
 
 /**
@@ -556,20 +559,25 @@ function Trabajo({
 
   return (
     <li className="group relative border-t border-linea-tenue">
-      <div className="flex items-center" style={{ paddingLeft: nivel * 16 }}>
+      {/* **La flecha, del tamaño de un dedo en el teléfono.** Medía 20 por 28
+          píxeles pegada al botón que abre la ventana: quien quería desplegar
+          la carpeta abría el resumen entero, y al revés. En el teléfono son 44
+          por 44, y la fila no baja de esa altura; con mouse vuelve a lo de
+          antes, que en una columna angosta es lo que entra. */}
+      <div className="flex min-h-toque items-center sm:min-h-0" style={{ paddingLeft: nivel * 16 }}>
         {hayAdentro ? (
           <button
             type="button"
             onClick={() => setAbierto(!abierto)}
             aria-expanded={abierto}
             aria-label={`${abierto ? "Cerrar" : "Abrir"} ${c.carpeta}`}
-            className="grid h-7 w-5 shrink-0 place-items-center text-apagado transition-colors
-                       hover:text-tinta focus-visible:outline-2 focus-visible:outline-acento"
+            className="grid h-11 w-11 shrink-0 place-items-center text-apagado transition-colors
+                       hover:text-tinta focus-visible:outline-2 focus-visible:outline-acento sm:h-7 sm:w-5"
           >
             <IconoFlecha className={abierto ? "rotate-90" : ""} />
           </button>
         ) : (
-          <span aria-hidden="true" className="w-5 shrink-0" />
+          <span aria-hidden="true" className="w-11 shrink-0 sm:w-5" />
         )}
 
         <button
@@ -609,11 +617,7 @@ function Trabajo({
               «Solo los ocultos» y la pantalla no marcaba ninguno: había que
               poner el filtro y deducirlo por descarte. Es la misma pastilla
               que usa la ventana del trabajo. */}
-          {!c.visible && (
-            <span className="shrink-0 bg-tinta px-1.5 text-micro font-extrabold uppercase tracking-wider text-lienzo">
-              Oculta
-            </span>
-          )}
+          {!c.visible && <Pastilla>Oculta</Pastilla>}
           {/* **Hace cuánto que lo tenemos nosotros.** No es un plazo —no
               tenemos límite— pero es lo que dice si algo se está quedando
               quieto. Suma lo de adentro: el problema tiene que verse desde
@@ -623,11 +627,20 @@ function Trabajo({
               className={`cifras shrink-0 text-micro font-extrabold ${tonoDeEspera(
                 c.diasConNosotros
               )}`}
+              // **Con palabras para quien no ve el color.** «3d» en rojo dice
+              // «alarma» solo a quien distingue el rojo, y el `title` no lo lee
+              // nadie en un teléfono. Va como texto oculto y no como
+              // `aria-label`: en un `<span>` pelado los lectores lo ignoran.
               title={`Lo más viejo de acá adentro lo tenemos hace ${c.diasConNosotros} ${
                 c.diasConNosotros === 1 ? "día" : "días"
               }`}
             >
-              {c.diasConNosotros}d
+              <span aria-hidden="true">{c.diasConNosotros}d</span>
+              <span className="sr-only">
+                {`, lo tenemos hace ${c.diasConNosotros} ${
+                  c.diasConNosotros === 1 ? "día" : "días"
+                }`}
+              </span>
             </span>
           )}
 
@@ -638,6 +651,10 @@ function Trabajo({
               misma dicha de otra forma: la fecha se escribe cuando queda algo
               esperando al cliente. Con todo de nuestro lado, lo que corre es
               «hace cuánto que lo tenemos» y el vencimiento está congelado. */}
+          {/* **«vence» escrito, no solo pintado.** Una fecha naranja decía «por
+              vencer» únicamente con el color; ahora la palabra dice «vence»,
+              y un texto oculto le agrega «por vencer» a quien no ve el
+              naranja. */}
           {c.vence && (c.vencida || c.porVencer || c.sinRevisar > 0) && (
             <span
               className={`cifras shrink-0 text-micro ${
@@ -648,7 +665,8 @@ function Trabajo({
                     : "text-apagado"
               }`}
             >
-              {c.vencida ? "venció " : ""}
+              {c.porVencer && !c.vencida && <span className="sr-only">por vencer, </span>}
+              {c.vencida ? "venció " : "vence "}
               {enPalabrasElDiaDe(c.vence)}
             </span>
           )}
@@ -804,8 +822,12 @@ function RenglonDePieza({
       <button
         type="button"
         onClick={onMirar}
-        style={{ paddingLeft: nivel * 16 + 20 }}
+        // La sangría suma el ancho de la flecha, que en el teléfono es más
+        // ancha: con un número fijo el nombre quedaba corrido respecto del de
+        // la carpeta.
+        style={{ paddingLeft: `calc(${nivel * 16}px + var(--flecha))` }}
         className="flex w-full flex-col items-start gap-0.5 py-1.5 text-left transition-colors
+                   [--flecha:2.75rem] sm:[--flecha:1.25rem]
                    hover:text-acento focus-visible:outline-2 focus-visible:outline-acento"
       >
         <span
@@ -829,7 +851,12 @@ function RenglonDePieza({
                 p.diasConNosotros === 1 ? "día" : "días"
               }`}
             >
-              {p.diasConNosotros}d
+              <span aria-hidden="true">{p.diasConNosotros}d</span>
+              <span className="sr-only">
+                {`La tenemos hace ${p.diasConNosotros} ${
+                  p.diasConNosotros === 1 ? "día" : "días"
+                }`}
+              </span>
             </span>
           )}
           {/* **Un reloj a la vez.** El renglón mostraba los dos —«3d» y
@@ -847,7 +874,8 @@ function RenglonDePieza({
                     : "text-apagado"
               }`}
             >
-              {p.vencida ? "venció " : ""}
+              {p.porVencer && !p.vencida && <span className="sr-only">por vencer, </span>}
+              {p.vencida ? "venció " : "vence "}
               {enPalabrasElDiaDe(p.vence)}
             </span>
           )}

@@ -22,10 +22,6 @@
 // `CLAVE_DE_ADMIN` echa a todo el mundo en el acto, sin una lista de sesiones
 // abiertas que después nadie mantiene.
 //
-// Y sirve de llave de arranque: mientras nadie del equipo tenga contraseña, la
-// puerta la acepta para poder cargar la primera. Ese camino se cierra solo en
-// cuanto alguien tiene la suya.
-//
 // Sale de una variable de entorno y no del código: una contraseña escrita en
 // el fuente termina en el repositorio, y de ahí no sale más.
 

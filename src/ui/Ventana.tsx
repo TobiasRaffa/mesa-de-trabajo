@@ -57,7 +57,7 @@ export function Ventana({
         role="dialog"
         aria-modal="true"
         aria-label={titulo}
-        className={`flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta ${ancho}`}
+        className={`flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta ${ancho}`}
       >
         <EncabezadoDeVentana
           rotulo={rotulo}

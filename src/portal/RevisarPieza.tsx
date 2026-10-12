@@ -209,7 +209,7 @@ export function RevisarPieza({
         role="dialog"
         aria-modal="true"
         aria-label={pieza.nombre}
-        className="flex w-full flex-col overflow-hidden bg-papel sm:max-h-[88vh] sm:max-w-6xl sm:rounded-tarjeta"
+        className="flex w-full flex-col overflow-hidden bg-papel sm:max-h-[88dvh] sm:max-w-6xl sm:rounded-tarjeta"
       >
         {/* La banda de color dice de quién es la pieza, cómo se llama y en qué
             anda, sin que haya que buscarlo. */}

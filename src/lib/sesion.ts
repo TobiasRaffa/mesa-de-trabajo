@@ -32,6 +32,7 @@ import {
   SIN_PERSONA,
 } from "@/lib/contrasena";
 import { claveCorrecta, claveDesde } from "@/lib/claves";
+import { salioEl } from "@/lib/salidas";
 import { intentarYFrenar, olvidarErrores, type Limite } from "@/lib/frenos";
 import {
   alcanceDePersona,
@@ -72,6 +73,11 @@ export type Sesion = {
  * terminen opinando distinto sobre quién sos.
  */
 export async function quienLleva(galleta: string | undefined): Promise<Sesion | null> {
+  // **En el sitio del portal no hay agencia, y eso no depende de la
+  // configuración.** Si alguien cargara ahí `CLAVE_DE_ADMIN` por error, una
+  // galleta de gestión empezaría a abrir las rutas de archivos. Acá no abre nada.
+  if (process.env.SOLO_PORTAL === "1") return null;
+
   const leida = leerGalleta(galleta);
   if (!leida) return null;
   const { personaId: id, emitida } = leida;
@@ -101,6 +107,9 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
   // abierta en ese segundo; lo que se gana es que estrenar contraseña funcione.
   const desde = await claveDesde(persona.id);
   if (desde === null || emitida < Math.floor(desde / 1000)) return null;
+
+  // Y una galleta de antes de su última salida tampoco: «Salir» cierra todas.
+  if (emitida < Math.floor((await salioEl(persona.id)) / 1000)) return null;
 
   return {
     persona,

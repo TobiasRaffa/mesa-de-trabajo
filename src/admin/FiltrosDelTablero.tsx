@@ -148,6 +148,22 @@ function todasLasDelArbol(carpetas: CarpetaEnElTablero[]): CarpetaEnElTablero[] 
   return carpetas.flatMap((c) => [c, ...todasLasDelArbol(c.hijas)]);
 }
 
+/**
+ * Cómo se ve un desplegable de la fila.
+ *
+ * **44 de alto y letra de 16 en el teléfono.** A 32 píxeles de alto se erraba
+ * con el dedo, y con letra de menos de 16 Safari en el iPhone agranda toda la
+ * página al tocarlo y no la vuelve a achicar: se elegía un filtro y quedaba
+ * el tablero con zoom. Desde `sm`, con mouse, vuelve a ser chico.
+ *
+ * **Sin `focus:outline-none`.** Lo sacaba y ponía solo el borde violeta, que
+ * sobre `border-linea` apenas se distingue: quien llega con el teclado no
+ * sabía dónde estaba. Ahora actúa el contorno de foco de toda la aplicación.
+ */
+const DESPLEGABLE =
+  "rounded-full min-h-toque border-2 border-linea bg-lienzo px-2 text-base font-bold tracking-tight " +
+  "focus:border-acento sm:min-h-0 sm:h-8 sm:text-menudo";
+
 export function FiltrosDelTablero({
   carpetas,
   filtros,
@@ -185,18 +201,17 @@ export function FiltrosDelTablero({
   ).size;
 
   return (
+    // **Sin el rótulo «Ver».** Encabezaba la fila y no decía nada que los
+    // desplegables no dijeran: era una palabra más para leer antes de llegar
+    // a lo que se toca.
     <div className="mt-6 flex flex-wrap items-center gap-2 border-y border-linea py-3">
-      <span className="text-micro font-extrabold uppercase tracking-widest text-apagado">
-        Ver
-      </span>
 
       {quienes.length > 0 && (
         <select
           aria-label="Quién lo lleva"
           value={filtros.quien ?? ""}
           onChange={(e) => onCambiar({ ...filtros, quien: e.target.value || null })}
-          className="rounded-full h-8 border-2 border-linea bg-lienzo px-2 text-menudo font-bold
-                     tracking-tight focus:border-acento focus:outline-none"
+          className={DESPLEGABLE}
         >
           <option value="">Todo el equipo</option>
           {quienes.map((q) => (
@@ -216,8 +231,7 @@ export function FiltrosDelTablero({
             visible: e.target.value === "" ? null : e.target.value === "si",
           })
         }
-        className="rounded-full h-8 border-2 border-linea bg-lienzo px-2 text-menudo font-bold
-                   tracking-tight focus:border-acento focus:outline-none"
+        className={DESPLEGABLE}
       >
         <option value="">Visibles y ocultos</option>
         <option value="si">Solo los visibles</option>
@@ -260,7 +274,8 @@ export function FiltrosDelTablero({
           <button
             type="button"
             onClick={() => onCambiar(SIN_FILTROS)}
-            className="text-menudo font-bold tracking-tight text-acento underline underline-offset-4"
+            className="min-h-toque px-1 text-menudo font-bold tracking-tight text-acento underline underline-offset-4
+                       sm:min-h-0 sm:h-8"
           >
             Ver todo
           </button>
@@ -284,8 +299,8 @@ function Interruptor({
       type="button"
       onClick={onTocar}
       aria-pressed={puesto}
-      className={`rounded-full h-8 border-2 border-linea px-3 text-menudo font-bold tracking-tight
-                  transition-colors ${
+      className={`rounded-full min-h-toque border-2 border-linea px-3 text-menudo font-bold tracking-tight
+                  transition-colors sm:min-h-0 sm:h-8 ${
                     puesto
                       ? "border-tinta bg-tinta text-lienzo"
                       : "text-tinta hover:bg-hueco"

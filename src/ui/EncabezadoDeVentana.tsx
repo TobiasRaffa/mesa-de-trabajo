@@ -30,10 +30,24 @@ export function EncabezadoDeVentana({
   onCerrar: () => void;
 }) {
   return (
-    <header className="flex items-center gap-4 bg-acento px-6 py-4 text-white">
-      <div className="min-w-0 flex-1">
+    // **Con controles, en el teléfono van en su propio renglón.** Las flechas,
+    // «Ver la carpeta» y la cruz suman unos 250 píxeles que no se achican, y a
+    // 375 de ancho le dejaban al título y al rótulo unos 24: el nombre de la
+    // pieza se leía letra por letra, de arriba abajo. Arriba van los botones,
+    // con la cruz en la esquina donde se la busca, y abajo el título con todo
+    // el ancho. Desde `sm` vuelven a compartir el renglón. Sin controles queda
+    // solo la cruz, que entra al lado de cualquier título.
+    <header
+      className={`flex items-center gap-4 bg-acento px-6 py-4 text-white ${
+        controles ? "flex-wrap gap-y-3 sm:flex-nowrap" : ""
+      }`}
+    >
+      <div className={`min-w-0 ${controles ? "basis-full sm:basis-0 sm:flex-1" : "flex-1"}`}>
+        {/* **Al 75 % y no al 60.** Blanco al 60 sobre el violeta daba 4,4 de
+            contraste, y en letra micro hace falta 4,5: el rótulo es justo lo
+            que dice en qué pieza se está parado. */}
         {rotulo && (
-          <p className="truncate font-mono text-micro font-bold uppercase tracking-widest text-white/60">
+          <p className="truncate font-mono text-micro font-bold uppercase tracking-widest text-white/75">
             {rotulo}
           </p>
         )}
@@ -46,10 +60,14 @@ export function EncabezadoDeVentana({
         >
           {titulo}
         </h2>
-        {bajada && <p className="mt-0.5 truncate text-menudo text-white/70">{bajada}</p>}
+        {bajada && <p className="mt-0.5 truncate text-menudo text-white/75">{bajada}</p>}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 sm:gap-1.5">
+      <div
+        className={`flex shrink-0 items-center gap-2 sm:gap-1.5 ${
+          controles ? "order-first w-full justify-end sm:order-none sm:w-auto" : ""
+        }`}
+      >
         {controles}
         <ControlDeVentana onClick={onCerrar} aria-label="Cerrar" relleno>
           <IconoCerrar />

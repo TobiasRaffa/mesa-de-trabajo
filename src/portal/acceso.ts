@@ -33,7 +33,14 @@ export async function entrarConTag(
   formulario: FormData
 ): Promise<ResultadoDeEntrada> {
   const token = String(formulario.get("token") ?? "");
-  const escrito = String(formulario.get("tag") ?? "");
+  const escrito = String(formulario.get("tag") ?? "").slice(0, 200);
+
+  // **Un token que ni siquiera tiene forma de token no se cuenta.** Cada valor
+  // nuevo abriría una cuenta en la base: con un script inventando tokens, la
+  // colección crecía sin fin. Un link de verdad siempre tiene esta forma.
+  if (!/^[A-Za-z0-9_-]{12,64}$/.test(token)) {
+    return { ok: false, motivo: "Esa clave no es. Fijate con el equipo." };
+  }
 
   // **Se cuenta el intento y se frena en un solo paso.** Antes eran dos
   // —preguntar si estaba frenado y, más abajo, anotar el error—, y entre los

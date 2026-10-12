@@ -27,14 +27,16 @@
 // directo en la base (un SQL, sin pasar por ninguna pantalla), con su correo y
 // un código de alta. Desde ahí, todo el mundo entra con correo y contraseña.
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import {
   DURACION_DE_SESION,
   GALLETA_DE_GESTION,
   hayContrasena,
+  personaDeLaGalleta,
   valorDeSesion,
 } from "@/lib/contrasena";
+import { anotarSalida } from "@/lib/salidas";
 import {
   claveCorrecta,
   LARGO_MINIMO_DE_CLAVE,
@@ -46,6 +48,7 @@ import {
   cambiarPersona,
   codigoDeAltaCorrecto,
   codigoDeAltaDe,
+  correoValido,
   personaPorCorreo,
   seccionesDePersona,
 } from "@/lib/equipo";
@@ -121,7 +124,29 @@ const DEMASIADOS = "Demasiados intentos. Probá en un minuto.";
 const leerCorreo = (formulario: FormData) =>
   String(formulario.get("correo") ?? "")
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .slice(0, 120);
+
+/** Más largo que esto no es una contraseña: es alguien probando cuánto tarda `scrypt`. */
+const LARGO_MAXIMO_DE_CLAVE = 256;
+
+/**
+ * **Un tope por conexión, además del de cada cuenta.** El de la cuenta se
+ * esquiva cambiando de correo o de token en cada intento; este no. Sesenta por
+ * hora alcanzan de sobra para una oficina entera detrás de la misma conexión.
+ */
+const LIMITE_POR_CONEXION: Limite = { tope: 60, espera: 60 * 60 * 1000 };
+
+async function conexionFrenada(): Promise<boolean> {
+  const h = await headers();
+  const ip = h.get("x-nf-client-connection-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (!ip) return false;
+  return intentarYFrenar(`ip:${ip}`, LIMITE_POR_CONEXION);
+}
+
+/** Un link de restablecer cada tanto por persona, y pocos en total por hora. */
+const ENVIOS_POR_PERSONA: Limite = { tope: 3, espera: 24 * 60 * 60 * 1000 };
+const ENVIOS_EN_TOTAL: Limite = { tope: 20, espera: 60 * 60 * 1000 };
 
 async function abrir(personaId: string): Promise<void> {
   const valor = valorDeSesion(personaId);
@@ -162,6 +187,14 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   const volver = String(formulario.get("volver") ?? "");
 
   if (!hayContrasena()) return { ok: false as const, motivo: SIN_FIRMA };
+
+  // **Lo que no puede ser un correo de nadie no se cuenta.** Cada valor nuevo
+  // abre una cuenta en la base; un correo inválido o una contraseña gigante no
+  // son de nadie, así que se contestan como un intento fallido más, sin escribir.
+  if (!correoValido(correo) || clave.length > LARGO_MAXIMO_DE_CLAVE) {
+    return { ok: false as const, motivo: NO_ES };
+  }
+  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
 
   const quien = paraQuien(correo);
   if (await estaFrenado(quien)) return { ok: false as const, motivo: DEMASIADOS };
@@ -289,6 +322,8 @@ export async function olvide(_previo: unknown, formulario: FormData) {
   if (process.env.SOLO_PORTAL === "1") notFound();
   const correo = leerCorreo(formulario);
   if (!correo) return { ok: false as const, motivo: "Escribí tu correo." };
+  if (!correoValido(correo)) return { ok: true as const, motivo: AVISO_DE_OLVIDE };
+  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
 
   // Se cuenta el pedido y se frena en un solo paso. Cuenta siempre —exista o no
   // el correo— porque si no, esto sería una forma de probar correos sin gastar
@@ -305,13 +340,12 @@ export async function olvide(_previo: unknown, formulario: FormData) {
   // haría: si se esperaran acá, el tiempo de respuesta diría qué correos existen.
   after(() => mandarLinkDeRestablecer(correo));
 
-  return {
-    ok: true as const,
-    motivo:
-      "Si ese correo es del equipo, te va a llegar un link para elegir una contraseña " +
-      "nueva. Vence en 30 minutos.",
-  };
+  return { ok: true as const, motivo: AVISO_DE_OLVIDE };
 }
+
+const AVISO_DE_OLVIDE =
+  "Si ese correo es del equipo, te va a llegar un link para elegir una contraseña " +
+  "nueva. Vence en 30 minutos.";
 
 async function mandarLinkDeRestablecer(correo: string): Promise<void> {
   const persona = await personaPorCorreo(correo);
@@ -334,6 +368,12 @@ async function mandarLinkDeRestablecer(correo: string): Promise<void> {
     console.error("[olvide] Falta GESTION_URL: no se puede armar el link.");
     return;
   }
+
+  // **Pocos correos, aunque alguien apriete «olvidé» sin parar.** Tres por
+  // persona por día y veinte en total por hora: la cuenta de Gmail tiene un
+  // cupo diario, y si se gasta dejan de salir también los avisos a clientes.
+  if (await intentarYFrenar(`envio:${persona.id}`, ENVIOS_POR_PERSONA)) return;
+  if (await intentarYFrenar("envio:todos", ENVIOS_EN_TOTAL)) return;
 
   // `null` si ya se mandó uno hace muy poco: apretar «olvidé» muchas veces no
   // llena la bandeja de nadie.
@@ -364,9 +404,19 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 
   if (!hayContrasena()) return { ok: false as const, motivo: SIN_FIRMA };
 
-  // **Cada intento cuenta, tenga o no un link válido.** Si solo contaran los
-  // links que existen, probar tokens al azar saldría gratis. El freno va por
-  // token: lo que se protege es ese link, no la cuenta de la persona.
+  // **Un token sin la forma de los nuestros no se mira ni se cuenta**: cada
+  // valor inventado abriría una cuenta en la base. Los de verdad son 32 bytes
+  // en base64url, siempre 43 caracteres.
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return { ok: false as const, motivo: "Este link ya no sirve: venció o ya se usó. Pedí uno nuevo." };
+  }
+  if (clave.length > LARGO_MAXIMO_DE_CLAVE) {
+    return { ok: false as const, motivo: "Esa contraseña es demasiado larga." };
+  }
+
+  // **Cada intento cuenta, tenga o no un link válido**, por conexión y por
+  // link: probar tokens al azar no sale gratis.
+  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
   const quien = `restablecer:${token.slice(0, 16)}`;
   if (await intentarYFrenar(quien, LIMITE)) {
     return { ok: false as const, motivo: DEMASIADOS };
@@ -402,6 +452,9 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 }
 
 export async function salir() {
-  (await cookies()).delete(GALLETA_DE_GESTION);
+  const galletas = await cookies();
+  const personaId = personaDeLaGalleta(galletas.get(GALLETA_DE_GESTION)?.value);
+  if (personaId) await anotarSalida(personaId);
+  galletas.delete(GALLETA_DE_GESTION);
   redirect("/gestion/entrar");
 }

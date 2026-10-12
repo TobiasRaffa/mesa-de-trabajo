@@ -52,6 +52,12 @@ export function revisarLoQueInternetExige(): void {
   // ella, ninguna galleta de gestión puede valer ahí, ni en las rutas de
   // archivos que también la aceptan.
   const soloPortal = process.env.SOLO_PORTAL === "1";
+  if (soloPortal && process.env.CLAVE_DE_ADMIN?.trim()) {
+    throw new Error(
+      "El sitio del portal (SOLO_PORTAL=1) no puede tener CLAVE_DE_ADMIN. " +
+        "Sacala de las variables de este sitio en Netlify: es la llave de la agencia."
+    );
+  }
   const faltan = REQUERIDAS_EN_INTERNET.filter(
     ({ nombre }) =>
       !(soloPortal && nombre === "CLAVE_DE_ADMIN") && !process.env[nombre]?.trim()

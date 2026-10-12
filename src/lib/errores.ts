@@ -50,8 +50,15 @@ export function limpiarEvento<E extends object>(evento: E): E {
   // Una sola pasada por todo el texto del evento: el token aparece en la
   // dirección, en el nombre de la transacción, en las migas y en los mensajes,
   // y buscarlo campo por campo es dejar alguno afuera.
-  return JSON.parse(JSON.stringify(e).replace(TOKEN_DEL_PORTAL, "/t/[token]")) as E;
+  // Lo mismo con el link de «olvidé mi contraseña»: lleva el token en `?t=`.
+  return JSON.parse(
+    JSON.stringify(e)
+      .replace(TOKEN_DEL_PORTAL, "/t/[token]")
+      .replace(TOKEN_DE_RESTABLECER, "$1t=[token]")
+  ) as E;
 }
+
+const TOKEN_DE_RESTABLECER = /([?&])t=[A-Za-z0-9_-]+/g;
 
 /** Lo que comparten el servidor y el navegador. */
 export function opcionesDeSentry(): NodeOptions & BrowserOptions {

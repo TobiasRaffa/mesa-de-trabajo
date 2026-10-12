@@ -70,8 +70,7 @@ sin que nadie los acomode.
 > <correo-de-la-cuenta-de-servicio>.iam.gserviceaccount.com
 > ```
 >
-> Proyecto de Google Cloud: `mesa-de-trabajo-508117`. La llave está guardada
-> fuera del proyecto, en `C:\Users\windows\claves\mesa-de-trabajo-agencia.json`.
+> La llave está guardada fuera del proyecto, nunca dentro del repositorio.
 > Comprobado el 9/9/2026: la llave funciona y la Drive API está habilitada.
 >
 > **Conectado a la primera carpeta** el 9/9/2026: «Cafe Otono - Prueba», con

@@ -96,6 +96,7 @@ import { correoValido } from "@/lib/equipo";
 import {
   contrasenaDeQuienEsta,
   firmaDeAgencia,
+  miAlcance,
   puedoAlgunaDe,
   puedoVer,
   quienSoy,
@@ -1234,6 +1235,18 @@ export async function editarDelEquipo(_previo: unknown, formulario: FormData) {
     sueltas,
     clientes,
   });
+
+  // **Cambiarle el correo a otra persona le saca la contraseña.** Si no, quien
+  // administra ponía un correo suyo en la ficha de un compañero, pedía «olvidé»
+  // y entraba con su nombre. Ahora la cuenta vuelve a estar como recién dada de
+  // alta: con un código nuevo, que se ve en Admin, y sus sesiones abiertas
+  // dejan de valer.
+  const cambioDeCorreo = correo.toLowerCase() !== persona.correo.trim().toLowerCase();
+  if (cambioDeCorreo && (await quienSoy())?.id !== id) {
+    await sacarClave(id);
+    await renovarCodigoDeAlta(id);
+  }
+
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
 }
@@ -1310,7 +1323,12 @@ export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {
  * cliente inventado adentro es basura que nadie va a poder explicar después.
  */
 async function alcanceDelFormulario(formulario: FormData): Promise<Alcance | null> {
-  if (formulario.get("alcance") === "todos") return "todos";
+  // **«Todos» solo lo reparte quien ya tiene todos.** Sin esto, alguien
+  // acotado a dos clientes se editaba la propia ficha con `alcance=todos` y
+  // pasaba a ver los archivos, los chats y las claves de toda la agencia.
+  if (formulario.get("alcance") === "todos") {
+    return (await miAlcance()) === "todos" ? "todos" : null;
+  }
 
   const pedidos = formulario.getAll("cliente").map(String);
   const reales = new Set((await todosMisClientes()).map((c) => c.id));

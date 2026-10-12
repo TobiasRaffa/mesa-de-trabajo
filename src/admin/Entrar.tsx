@@ -27,13 +27,22 @@ import { LARGO_MINIMO_DE_CLAVE } from "@/dominio/claves";
 import { Boton } from "@/ui/Boton";
 import { Marca } from "@/ui/Marca";
 
+// **Letra de 16 en el teléfono.** Con menos, Safari en el iPhone agranda la
+// página entera al tocar el campo y no la vuelve a achicar: se entraba a
+// escribir el correo y la tarjeta quedaba cortada a los costados. Desde `sm`
+// vuelve al tamaño del resto de la aplicación.
 const CAMPO =
-  "w-full border-2 border-tinta bg-lienzo px-3 py-2.5 text-normal transition-colors " +
+  "w-full border-2 border-tinta bg-lienzo px-3 py-2.5 text-base sm:text-normal transition-colors " +
   "placeholder:text-apagado focus:border-acento focus:outline-none focus:ring-4 " +
   "focus:ring-acento-tenue";
 
 const ETIQUETA = "text-micro font-extrabold uppercase tracking-widest text-apagado";
 
+/**
+ * Las salidas de costado de la entrada: el código de alta, la contraseña
+ * olvidada. Texto sin recuadro, pero con los 44 píxeles que pide un dedo.
+ */
+const SALIDA = "min-h-toque h-auto! px-0!";
 
 /** Correo, contraseña, entrar. La primera vez, el código de alta y la contraseña nueva. */
 export function Entrar({ volver }: {
@@ -69,7 +78,6 @@ export function Entrar({ volver }: {
 
   return (
     <Marco titulo="Entrar">
-
       <form action={mandar} className="mt-8 flex flex-col gap-4">
         <input type="hidden" name="volver" value={volver} />
 
@@ -106,30 +114,53 @@ export function Entrar({ volver }: {
         <Aviso de={estado && !estado.ok ? estado.motivo : null} />
       </form>
 
-      {/* **Olvidé mi contraseña.** Manda un link de un solo uso al correo, que
-          sirve para elegir una contraseña nueva. El pedido también queda anotado
-          en Admin por si el correo no llega. */}
-      <Boton
-        variante="contorno"
-        ancho
-        className="mt-6"
-        onClick={() => setConCodigo(true)}
-      >
-Primera vez: tengo un código
-      </Boton>
+      {/* **Una sola acción principal.** «Primera vez: tengo un código» era un
+          botón con borde y del ancho de la tarjeta, debajo de «Entrar»: dos
+          botones grandes, uno arriba del otro, y había que leerlos para saber
+          cuál era el de todos los días. Las dos salidas de costado van juntas,
+          en un renglón y sin recuadro, que es el peso que tienen: le pasan a
+          cada persona una vez cada tanto. */}
+      <div className="mt-6 grid grid-cols-2 items-start gap-4">
+        <Boton
+          variante="sutil"
+          tamano="chico"
+          className={`${SALIDA} justify-start text-left`}
+          onClick={() => setConCodigo(true)}
+        >
+          Primera vez: tengo un código
+        </Boton>
+
+        {/* **Olvidé mi contraseña.** Manda un link de un solo uso al correo,
+            que sirve para elegir una contraseña nueva. El pedido también
+            queda anotado en Admin por si el correo no llega. Es un formulario
+            propio porque lo que manda es el correo de arriba, sin pedirlo de
+            nuevo. Pedido, deja lugar a lo que contestó el servidor. */}
+        {!pedido?.ok && (
+          <form action={pedir} className="flex justify-end">
+            <input type="hidden" name="correo" value={correo} />
+            <Boton
+              variante="sutil"
+              tamano="chico"
+              type="submit"
+              disabled={pidiendo}
+              className={`${SALIDA} justify-end text-right`}
+            >
+              {pidiendo ? "…" : "Olvidé mi contraseña"}
+            </Boton>
+          </form>
+        )}
+      </div>
 
       {pedido?.ok ? (
-        <p className="mt-6 border-l-4 border-acento bg-acento-tenue px-3 py-2 text-menudo font-semibold text-tinta">
+        <p className="mt-4 border-l-4 border-acento bg-acento-tenue px-3 py-2 text-menudo font-semibold text-tinta">
           {pedido.motivo}
         </p>
       ) : (
-        <form action={pedir} className="mt-6 flex flex-col gap-2">
-          <input type="hidden" name="correo" value={correo} />
-          <Boton variante="sutil" tamano="chico" type="submit" disabled={pidiendo} className="self-start">
-            {pidiendo ? "…" : "Olvidé mi contraseña"}
-          </Boton>
-          <Aviso de={pedido && !pedido.ok ? pedido.motivo : null} />
-        </form>
+        pedido && (
+          <div className="mt-4">
+            <Aviso de={pedido.ok ? null : pedido.motivo} />
+          </div>
+        )
       )}
     </Marco>
   );
@@ -234,7 +265,6 @@ function Estreno({
   );
 }
 
-
 /**
  * Elegir la contraseña nueva desde el link que llegó por correo.
  *
@@ -308,7 +338,7 @@ function Marco({ titulo, children }: { titulo: string; children: React.ReactNode
     <main className="flex min-h-dvh items-center justify-center bg-papel px-4 py-12">
       <div className="flex w-full max-w-md flex-col">
         <Marca />
-        <section className="mt-8 flex flex-col rounded-2xl bg-lienzo p-6 ring-1 ring-linea shadow-[0_24px_48px_-24px_rgba(18,18,18,0.35)] sm:p-8">
+        <section className="mt-8 flex flex-col rounded-tarjeta bg-lienzo p-6 ring-1 ring-linea shadow-[0_24px_48px_-24px_rgba(18,18,18,0.35)] sm:p-8">
           <h1 className="text-grande font-extrabold leading-none tracking-tighter">{titulo}</h1>
           {children}
         </section>

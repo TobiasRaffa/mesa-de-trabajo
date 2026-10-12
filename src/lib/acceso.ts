@@ -140,8 +140,22 @@ export async function nombreDeGalleta(token: string): Promise<string> {
   return `mdt_${firma.slice(0, 20)}`;
 }
 
-export async function valorDeGalleta(token: string): Promise<string> {
-  return createHmac("sha256", await secreto()).update(`entro:${token}`).digest("base64url");
+/**
+ * El valor de la galleta: **cuándo entró, y la firma de eso**.
+ *
+ * La fecha está para que cambiar el tag de un cliente eche a quien ya había
+ * entrado: una galleta de antes del tag actual deja de valer (`tagDesde`).
+ * Sin fecha, quien conoció la clave seguía adentro hasta treinta días.
+ */
+export async function valorDeGalleta(token: string, ahora = Date.now()): Promise<string> {
+  const emitida = Math.floor(ahora / 1000);
+  return `${emitida}.${await firmaDeEntrada(token, emitida)}`;
+}
+
+async function firmaDeEntrada(token: string, emitida: number): Promise<string> {
+  return createHmac("sha256", await secreto())
+    .update(`entro:${token}:${emitida}`)
+    .digest("base64url");
 }
 
 /**
@@ -150,12 +164,25 @@ export async function valorDeGalleta(token: string): Promise<string> {
  * Comparar con `===` tarda distinto según cuántos caracteres coinciden, y esa
  * diferencia se puede medir para ir adivinando la firma de a un carácter.
  */
-export async function galletaValida(token: string, valor: string | undefined): Promise<boolean> {
-  if (!valor) return false;
-  const esperado = await valorDeGalleta(token);
-  const a = Buffer.from(esperado);
-  const b = Buffer.from(valor);
-  return a.length === b.length && timingSafeEqual(a, b);
+export async function galletaValida(
+  token: string,
+  valor: string | undefined,
+  /** Desde cuándo vale el tag del cliente: lo de antes no entra. */
+  tagDesde = 0
+): Promise<boolean> {
+  const emitida = await emitidaDeGalleta(token, valor);
+  return emitida !== null && emitida >= Math.floor(tagDesde / 1000);
+}
+
+/** Cuándo se emitió la galleta, si la firmamos nosotros. `null` si no vale. */
+async function emitidaDeGalleta(token: string, valor: string | undefined): Promise<number | null> {
+  if (!valor) return null;
+  const [enTexto, firma] = valor.split(".");
+  const emitida = Number(enTexto);
+  if (!firma || !Number.isInteger(emitida)) return null;
+  const a = Buffer.from(await firmaDeEntrada(token, emitida));
+  const b = Buffer.from(firma);
+  return a.length === b.length && timingSafeEqual(a, b) ? emitida : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +280,7 @@ export async function entradaDe(
   // Primero los links de cliente: una firma cada uno y no tocan Drive.
   for (const cliente of clientes) {
     const valor = galletas.get(await nombreDeGalleta(cliente.token))?.value;
-    if (await galletaValida(cliente.token, valor)) return { cliente };
+    if (await galletaValida(cliente.token, valor, cliente.tagDesde)) return { cliente };
   }
 
   // Después los de carpeta: el token sale del almacén, y Drive solo confirma
@@ -267,7 +294,8 @@ export async function entradaDe(
 
   for (const [token, carpetaId] of Object.entries(await carpetasConLink())) {
     const valor = galletas.get(await nombreDeGalleta(token))?.value;
-    if (!(await galletaValida(token, valor))) continue;
+    const emitida = await emitidaDeGalleta(token, valor);
+    if (emitida === null) continue;
 
     // **Una carpeta apagada no abre, tampoco con la galleta puesta.** La
     // puerta ya lo cortaba, pero esto es lo que miran las acciones y `/api`:
@@ -281,6 +309,8 @@ export async function entradaDe(
         if (!hijasDe.has(cliente.id)) hijasDe.set(cliente.id, subcarpetasDe(cliente.id));
         const carpetas = await hijasDe.get(cliente.id)!;
         if (carpetas.some((c) => c.id === carpetaId)) {
+          // Entró antes de que le cambiaran la clave al cliente: ya no vale.
+          if (emitida < Math.floor((cliente.tagDesde ?? 0) / 1000)) break;
           suCliente = cliente;
           suyas.push(carpetaId);
           break;

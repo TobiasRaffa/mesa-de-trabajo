@@ -4,7 +4,7 @@
 // bien redondeadas, texto pesado y apretado, sin sombras difusas. Se tiene que
 // ver que alguien los puso ahí.
 //
-// Cinco variantes, y cada una dice algo distinto sobre lo que va a pasar:
+// Seis variantes, y cada una dice algo distinto sobre lo que va a pasar:
 //
 //   principal   el camino que se propone. Lima macizo con tinta encima: el
 //               color de la marca, reservado para lo que más importa.
@@ -13,13 +13,17 @@
 //   contorno    una acción real pero no la propuesta. Borde negro, sin relleno.
 //   fantasma    acciones de apoyo -- ampliar, comparar, cerrar.
 //   sutil       lo que existe pero no se quiere invitar.
+//   puesto      un botón que se prende y se apaga —comparar— mientras está
+//               prendido. Tinta maciza, como los interruptores del tablero:
+//               prendido no es «la acción principal», y en lima competía con
+//               el botón que de verdad lo es, que estaba al lado.
 //
 // Ninguna es un texto subrayado: un enlace en medio de una fila de botones se
 // lee como un texto que alguien se olvidó de terminar.
 
 import type { ComponentProps } from "react";
 
-type Variante = "principal" | "aprobar" | "contorno" | "fantasma" | "sutil";
+type Variante = "principal" | "aprobar" | "contorno" | "fantasma" | "sutil" | "puesto";
 type Tamano = "normal" | "chico";
 
 const VARIANTES: Record<Variante, string> = {
@@ -28,6 +32,8 @@ const VARIANTES: Record<Variante, string> = {
   contorno: "border-2 border-tinta bg-transparent text-tinta hover:bg-tinta hover:text-lienzo",
   fantasma: "bg-hueco text-tinta hover:bg-linea",
   sutil: "bg-transparent text-apagado hover:text-tinta",
+  // Con el mismo borde que `contorno`, para que prenderlo no cambie su tamaño.
+  puesto: "border-2 border-tinta bg-tinta text-lienzo hover:bg-tinta-suave hover:border-tinta-suave",
 };
 
 const TAMANOS: Record<Tamano, string> = {

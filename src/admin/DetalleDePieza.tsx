@@ -60,12 +60,21 @@ export function DetalleDePieza({
           // historia, contado desde la primera, que no cambia cuando se suma
           // algo arriba; lo que está escribiendo lleva la suya.
           key={v.abierta ? "abierta" : porVuelta.length - 1 - i}
-          className={`border-l-4 border-acento bg-acento-tenue/40 py-1.5 pl-3 ${
-            // Las viejas, atenuadas: están para consultar, no para leer.
-            i === 0 ? "" : "opacity-70"
+          // Las viejas, atenuadas: están para consultar, no para leer.
+          // **Con color y no con opacidad.** Un `opacity-70` encima de todo
+          // el bloque bajaba también el texto gris de adentro, que ya estaba
+          // justo en el contraste mínimo: lo viejo quedaba ilegible, no
+          // apagado. Ahora lo que se apaga es el filo y el fondo, y el texto
+          // conserva su color.
+          className={`border-l-4 py-1.5 pl-3 ${
+            i === 0 ? "border-acento bg-acento-tenue/40" : "border-linea bg-hueco/40"
           }`}
         >
-          <p className="text-micro font-extrabold uppercase tracking-widest text-acento">
+          <p
+            className={`text-micro font-extrabold uppercase tracking-widest ${
+              i === 0 ? "text-acento" : "text-apagado"
+            }`}
+          >
             Cambios v{v.version}
             {v.abierta && (
               <span className="ml-2 font-bold text-apagado">los está escribiendo</span>

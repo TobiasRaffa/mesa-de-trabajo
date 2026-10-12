@@ -22,6 +22,7 @@
 // nada que conservar —no cuenta una historia de nadie— y dejarlo sería juntar
 // para siempre la lista de todos los correos que alguien probó alguna vez.
 
+import { createHash } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
 
 type Cuenta = {
@@ -52,7 +53,7 @@ export type Limite = {
  * frenaría sola con solo mirarla.
  */
 export async function frenado(quien: string, limite: Limite): Promise<boolean> {
-  const cuenta = await almacen.uno(quien);
+  const cuenta = await almacen.uno(acotada(quien));
   if (!cuenta || cuenta.hasta < Date.now()) return false;
   return cuenta.cuantos >= limite.tope;
 }
@@ -64,7 +65,8 @@ export async function frenado(quien: string, limite: Limite): Promise<boolean> {
  * le venza la primera, espera a partir de la última. Si no, alcanzaría con
  * probar ocho, esperar el minuto y volver a probar ocho, para siempre.
  */
-export async function anotarError(quien: string, limite: Limite): Promise<void> {
+export async function anotarError(quienEscrito: string, limite: Limite): Promise<void> {
+  const quien = acotada(quienEscrito);
   const ahora = Date.now();
   await almacen.cambiar(quien, (actual) => ({
     cuantos: actual && actual.hasta >= ahora ? actual.cuantos + 1 : 1,
@@ -88,7 +90,8 @@ export async function anotarError(quien: string, limite: Limite): Promise<void> 
  * eso quien acierta llama después a `olvidarErrores`, que borra la cuenta. Un
  * intento fallido no llama a nadie: ya quedó contado acá.
  */
-export async function intentarYFrenar(quien: string, limite: Limite): Promise<boolean> {
+export async function intentarYFrenar(quienEscrito: string, limite: Limite): Promise<boolean> {
+  const quien = acotada(quienEscrito);
   const ahora = Date.now();
   let cuenta: Cuenta | undefined;
   try {
@@ -111,8 +114,23 @@ export async function intentarYFrenar(quien: string, limite: Limite): Promise<bo
 
 /** Entró bien: la cuenta se va. */
 export async function olvidarErrores(quien: string): Promise<void> {
-  await almacen.borrar(quien);
+  await almacen.borrar(acotada(quien));
 }
+
+/**
+ * **La clave de la cuenta, con largo fijo.** Sale de lo que escribe quien
+ * prueba —un correo, un token—, y sin tope cada intento podía guardar un texto
+ * de cualquier tamaño en la base. Lo largo se reemplaza por su huella.
+ */
+function acotada(quien: string): string {
+  if (quien.length <= 100) return quien;
+  return `${quien.slice(0, 40)}#${createHash("sha256").update(quien).digest("hex").slice(0, 32)}`;
+}
+
+/** Una de cada tantas veces se barre: barrer en cada intento costaba leer la colección entera. */
+const BARRER_CADA = 20;
+/** Y de a pocas por vez, para que un intento nunca cargue con una limpieza grande. */
+const BARRER_HASTA = 50;
 
 /**
  * Saca las cuentas ya vencidas.
@@ -127,9 +145,12 @@ async function barrerVencidas(ahora: number): Promise<void> {
   // Si varios pedidos barren a la vez la misma cuenta vencida, `cambiar` puede
   // rendirse; eso no cambia nada importante —la cuenta ya no frena a nadie y la
   // barre el próximo—, así que un fallo acá se ignora.
+  if (Math.random() * BARRER_CADA >= 1) return;
   try {
     const todas = await almacen.todo();
-    const vencidas = Object.keys(todas).filter((quien) => todas[quien].hasta < ahora);
+    const vencidas = Object.keys(todas)
+      .filter((quien) => todas[quien].hasta < ahora)
+      .slice(0, BARRER_HASTA);
 
     // **Con `cambiar`, no con un borrado ciego.** Entre leer `todo()` y borrar,
     // alguien pudo volver a errar y renovar su cuenta: el borrado a secas la

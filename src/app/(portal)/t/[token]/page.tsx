@@ -46,7 +46,9 @@ export default async function Entrega({ params }: PageProps<"/t/[token]">) {
 
   const galletas = await cookies();
   const galleta = galletas.get(await nombreDeGalleta(token))?.value;
-  if (!(await galletaValida(token, galleta))) return <Puerta token={token} />;
+  if (!(await galletaValida(token, galleta, puerta.cliente.tagDesde))) {
+    return <Puerta token={token} />;
+  }
 
   // Entró con la clave puesta: eso es una visita. Es lo que después contesta
   // «¿vio el link?» del lado de la agencia.

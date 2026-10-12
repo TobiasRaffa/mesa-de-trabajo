@@ -60,6 +60,11 @@ export type AjustesDeCliente = {
    * escribe es la clase de ayuda que termina borrando un número bueno.
    */
   telefono: string;
+  /**
+   * Desde cuándo vale el tag actual, en milisegundos. Las sesiones del portal
+   * abiertas antes ya no valen: cambiar la clave echa a quien la conocía.
+   */
+  tagDesde?: number;
 };
 
 export type Cliente = AjustesDeCliente & {
@@ -205,7 +210,7 @@ export async function habilitarCliente(id: string, habilitado: boolean): Promise
 
 /** Le pone o le cambia el tag a un cliente. */
 export async function ponerTag(id: string, tag: string): Promise<void> {
-  await cambiar(id, { tag: tag.trim().slice(0, 60) });
+  await cambiar(id, { tag: tag.trim().slice(0, 60), tagDesde: Date.now() });
 }
 
 /**

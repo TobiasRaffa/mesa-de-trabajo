@@ -49,6 +49,7 @@ import { Entregar } from "@/admin/Entregar";
 import { RarezasDeNombres } from "@/admin/RarezasDeNombres";
 import { VueltaSinAsignar } from "@/admin/VueltaSinAsignar";
 import { Estado } from "@/ui/Estado";
+import { Pastilla } from "@/ui/Pastilla";
 import { Miniatura } from "@/ui/Miniatura";
 import { Boton, BotonEnlace } from "@/ui/Boton";
 import { urlDeMiniatura } from "@/lib/miniaturas";
@@ -73,6 +74,7 @@ import {
   EncabezadoDeVentana,
 } from "@/ui/EncabezadoDeVentana";
 import { Fondo } from "@/ui/Fondo";
+import { Ventana } from "@/ui/Ventana";
 import { enPalabrasElDia, enPalabrasElDiaDe, yaSePublico } from "@/dominio/tiempo";
 import { tonoDeEspera } from "@/ui/tonos";
 import type { NodoArchivo, NodoPendiente } from "@/admin/datos/arbol";
@@ -107,6 +109,17 @@ const COLUMNAS = "lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8";
  * necesitan y pasan al renglón de abajo si hace falta.
  */
 const DE_LA_IMAGEN = "flex-auto px-3! whitespace-nowrap lg:min-w-0 lg:flex-1";
+
+/**
+ * La palabra de un botón de la barra, que en el teléfono se calla.
+ *
+ * **La barra crecía a tres o cuatro renglones.** Con las palabras puestas,
+ * Drive, Ampliar, Comparar, Entregar y Configurar no entran en 375 píxeles y
+ * se apilaban: un cuarto de la pantalla en botones, y la pieza —que es lo que
+ * se vino a mirar— quedaba en una franja. En el teléfono queda el dibujo, que
+ * se reconoce igual, y el nombre lo dice `aria-label` para quien no lo ve.
+ */
+const SOLO_EN_GRANDE = "hidden sm:inline";
 
 export type TrabajoParaMirar = {
   clienteId: string;
@@ -176,6 +189,21 @@ export function ResumenDeTrabajo({
   const [configurando, setConfigurando] = useState<string | null>(null);
   /** La pieza, en grande. Es el mismo visor que usa el portal. */
   const [ampliada, setAmpliada] = useState<Lamina[] | null>(null);
+
+  /**
+   * Lo que contestó «Pasar a entregas finales», con la pieza a la que se
+   * refiere.
+   *
+   * **Vive acá y no en el botón.** El botón se dibuja solo mientras la pieza
+   * no está mudada, así que cuando salía bien desaparecía con el mensaje
+   * adentro: justo la respuesta que había que leer se iba con él. Acá arriba
+   * sobrevive a la recarga, y se ve mientras se mire esa misma pieza.
+   */
+  const [aFinales, setAFinales] = useState<{
+    piezaId: string;
+    ok: boolean;
+    texto: string;
+  } | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -380,6 +408,23 @@ export function ResumenDeTrabajo({
               </p>
             )}
 
+            {/* Lo que dijo «Pasar a entregas finales». Arriba de la pieza y
+                no en la barra: la barra no tiene que crecer por un mensaje, y
+                el botón que lo producía ya no está cuando sale bien. */}
+            <div aria-live="polite">
+              {pieza && aFinales?.piezaId === pieza.id && (
+                <p
+                  className={`mx-5 mt-4 border-l-4 px-4 py-3 text-menudo font-semibold ${
+                    aFinales.ok
+                      ? "border-acento bg-acento-tenue text-tinta"
+                      : "border-alerta bg-alerta-tenue text-alerta"
+                  }`}
+                >
+                  {aFinales.texto}
+                </p>
+              )}
+            </div>
+
             {pieza && errorHistoria && (
               <p className="mx-5 mt-4 border-l-4 border-alerta bg-alerta-tenue px-4 py-3 text-menudo font-semibold text-alerta">
                 No pude leer lo que pidió el cliente: {errorHistoria}
@@ -422,10 +467,11 @@ export function ResumenDeTrabajo({
                   target="_blank"
                   rel="noreferrer noopener"
                   title="Abrir en Drive"
+                  aria-label="Abrir en Drive"
                   className={DE_LA_IMAGEN}
                 >
                   <IconoDrive />
-                  Drive
+                  <span className={SOLO_EN_GRANDE}>Drive</span>
                 </BotonEnlace>
               )}
 
@@ -436,6 +482,7 @@ export function ResumenDeTrabajo({
               <Boton
                 variante="contorno"
                 title="Ver en grande"
+                aria-label="Ver en grande"
                 className={DE_LA_IMAGEN}
                 onClick={() => {
                   const ultima = pieza.archivos[pieza.archivos.length - 1];
@@ -457,13 +504,23 @@ export function ResumenDeTrabajo({
                 }}
               >
                 <IconoAmpliar />
-                Ampliar
+                <span className={SOLO_EN_GRANDE}>Ampliar</span>
               </Boton>
 
               {pieza.vueltas > 1 && (
+                // **Prendido, en tinta y no en lima.** La lima es de la acción
+                // principal —entregar, pasar a finales—, y un interruptor
+                // prendido en lima al lado de «Entregar esta» eran dos botones
+                // pidiendo ser el importante. Es el mismo negro que los
+                // interruptores del tablero.
                 <Boton
-                  variante={comparando === pieza.id ? "principal" : "contorno"}
+                  variante={comparando === pieza.id ? "puesto" : "contorno"}
                   aria-pressed={comparando === pieza.id}
+                  aria-label={
+                    comparando === pieza.id
+                      ? "Solo la última"
+                      : `Comparar v${pieza.versiones[pieza.versiones.length - 2]?.numero ?? 1}`
+                  }
                   className={DE_LA_IMAGEN}
                   onClick={() => setComparando(comparando === pieza.id ? null : pieza.id)}
                 >
@@ -471,9 +528,11 @@ export function ResumenDeTrabajo({
                   {/* El número de la vuelta anterior, no cuántas hay: con
                       «V2» y «V5» en la carpeta, «comparar con la v1» manda a
                       buscar un archivo que no existe. */}
-                  {comparando === pieza.id
-                    ? "Solo la última"
-                    : `Comparar v${pieza.versiones[pieza.versiones.length - 2]?.numero ?? 1}`}
+                  <span className={SOLO_EN_GRANDE}>
+                    {comparando === pieza.id
+                      ? "Solo la última"
+                      : `Comparar v${pieza.versiones[pieza.versiones.length - 2]?.numero ?? 1}`}
+                  </span>
                 </Boton>
               )}
               </div>
@@ -492,8 +551,11 @@ export function ResumenDeTrabajo({
                 {/* **Decide solo si se muestra.** Envuelto en una condición de
                     afuera, entregar lo último lo hacía desaparecer con el
                     mensaje para el cliente adentro, justo cuando hacía falta. */}
+                {/* Las claves llevan el nombre del botón: con el mismo
+                    `pieza.id` en los dos, React veía dos hermanos con la misma
+                    clave y podía confundir uno con el otro. */}
                 <Entregar
-                  key={pieza.id}
+                  key={`entregar-${pieza.id}`}
                   carpetaId={c.carpetaId}
                   carpeta={pieza.nombreCompleto}
                   piezaId={pieza.id}
@@ -521,23 +583,35 @@ export function ResumenDeTrabajo({
                     pieza.versiones[pieza.versiones.length - 1]?.numero ?? 1,
                     pieza.versionEntregada
                   ) && (
-                    <span className="text-menudo text-apagado">
+                    // En el teléfono se parte en dos renglones antes que
+                    // mandar los botones de al lado a un renglón propio.
+                    <span className="min-w-0 flex-1 basis-24 text-right text-menudo leading-tight text-apagado sm:flex-none sm:basis-auto">
                       Falta una vuelta nueva
                     </span>
                   )}
 
                 {pieza.estado === "final" && !pieza.mudada && (
                   <PasarAFinales
-                    key={pieza.id}
+                    key={`finales-${pieza.id}`}
                     carpetaId={c.carpetaId}
                     piezaId={pieza.id}
-                    onHecho={recargar}
+                    nombre={pieza.nombreCompleto}
+                    onResultado={(ok, texto) => {
+                      setAFinales({ piezaId: pieza.id, ok, texto });
+                      if (ok) recargar();
+                    }}
                   />
                 )}
 
-                <Boton variante="contorno" onClick={() => setConfigurando(pieza.id)}>
+                <Boton
+                  variante="contorno"
+                  aria-label="Configurar"
+                  title="Configurar"
+                  className="px-3! sm:px-6!"
+                  onClick={() => setConfigurando(pieza.id)}
+                >
                   <IconoConfig />
-                  Configurar
+                  <span className={SOLO_EN_GRANDE}>Configurar</span>
                 </Boton>
               </div>
             </footer>
@@ -672,18 +746,16 @@ function Ficha({
               línea caía solo abajo, lejos de todo. */}
           <div className="flex basis-full flex-wrap items-center gap-2">
             <Estado estado={p.estado} mirada="agencia" />
-            {!p.visible && (
-              <span className="rounded-full bg-tinta px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider text-lienzo">
-                Oculta
-              </span>
-            )}
+            {!p.visible && <Pastilla>Oculta</Pastilla>}
           </div>
           <Dato rotulo="A cargo de">
             {p.responsableA ? (
               <span className="inline-flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="grid h-7 w-7 place-items-center rounded-full bg-lima font-mono text-menudo font-bold uppercase text-tinta"
+                  // Lila y no lima: la lima es de la acción principal, y una
+                  // inicial no es algo que se toca.
+                  className="grid h-7 w-7 place-items-center rounded-full bg-lila-tenue font-mono text-menudo font-bold uppercase text-tinta"
                 >
                   {p.responsableA.trim().charAt(0)}
                 </span>
@@ -848,7 +920,10 @@ function Dato({
         {rotulo}
       </dt>
       <dd
-        className={`cifras mt-1 flex min-h-7 items-center text-guia font-extrabold leading-none tracking-tight ${tono}`}
+        // **Normal y semibold, no guía y extrabold.** Los cuatro datos en
+        // grande y negrita le competían al título de la ventana, que es lo
+        // primero que hay que leer: la franja se veía como cuatro titulares.
+        className={`cifras mt-1 flex min-h-7 items-center text-normal font-semibold leading-none tracking-tight ${tono}`}
       >
         {children}
       </dd>
@@ -935,8 +1010,13 @@ function Vuelta({
       target="_blank"
       rel="noreferrer noopener"
       title={`Abrir ${nombre}`}
-      className="relative block h-[38vh] w-full overflow-hidden border border-linea bg-hueco
-                 transition-colors hover:border-tinta lg:h-[52vh]"
+      // **En `dvh` y más baja en el teléfono.** Con `vh` contaba la barra del
+      // navegador que en el teléfono va y viene, y al 38 % la imagen, el
+      // encabezado y la barra de abajo no entraban juntos en la ventana: había
+      // que desplazar para llegar a los botones. Con las esquinas de campo,
+      // como las tarjetas de al lado.
+      className="relative block h-[32dvh] w-full overflow-hidden rounded-campo border border-linea bg-hueco
+                 transition-colors hover:border-tinta sm:h-[38dvh] lg:h-[52dvh]"
     >
       <Miniatura
         src={urlDeMiniatura(archivo, 800, modificado)}
@@ -956,45 +1036,69 @@ function Vuelta({
 /**
  * El cliente aprobó: lleva el archivo aprobado a «Entregas finales» en Drive.
  *
- * Mismo esquema que «Otorgar revisión extra»: si Drive no deja, lo dice al
- * lado y la pieza queda como estaba.
+ * **Pregunta antes, como «Entregar».** Mueve un archivo en el Drive del
+ * cliente, y estaba a un toque al lado de «Configurar»: un dedo que erraba por
+ * un centímetro mudaba la pieza. La pregunta va en una ventana aparte, igual
+ * que la de entregar, para que la barra no cambie de forma.
+ *
+ * Lo que contesta Drive no se dice acá sino arriba, en la ventana del trabajo:
+ * cuando sale bien la pieza pasa a mudada y este botón deja de dibujarse.
  */
 function PasarAFinales({
   carpetaId,
   piezaId,
-  onHecho,
+  nombre,
+  onResultado,
 }: {
   carpetaId: string;
   piezaId: string;
-  onHecho: () => void;
+  nombre: string;
+  onResultado: (ok: boolean, texto: string) => void;
 }) {
+  const [confirmando, setConfirmando] = useState(false);
   const [yendo, setYendo] = useState(false);
-  const [dicho, setDicho] = useState<string | null>(null);
+
+  async function pasar() {
+    setYendo(true);
+    try {
+      const r = await pasarAFinales(carpetaId, piezaId);
+      onResultado(r.ok, r.motivo);
+    } catch {
+      onResultado(false, "No se pudo pasar a entregas finales. Probá de nuevo.");
+    } finally {
+      setYendo(false);
+      setConfirmando(false);
+    }
+  }
 
   return (
     <>
-      {dicho && (
-        <span aria-live="polite" className="text-menudo font-semibold text-tinta-suave">
-          {dicho}
-        </span>
-      )}
-      <Boton
-        disabled={yendo}
-        onClick={async () => {
-          setYendo(true);
-          try {
-            const r = await pasarAFinales(carpetaId, piezaId);
-            setDicho(r.motivo);
-            if (r.ok) onHecho();
-          } catch {
-            setDicho("No se pudo. Probá de nuevo.");
-          } finally {
-            setYendo(false);
-          }
-        }}
-      >
-        {yendo ? "Pasando…" : "Pasar a entregas finales"}
+      <Boton disabled={yendo} onClick={() => setConfirmando(true)}>
+        {/* Corto en el teléfono: el largo solo partía la barra en dos. */}
+        <span className="sm:hidden">A finales</span>
+        <span className="hidden sm:inline">Pasar a entregas finales</span>
       </Boton>
+
+      {confirmando && (
+        <Ventana
+          titulo="Pasar a entregas finales"
+          onCerrar={() => !yendo && setConfirmando(false)}
+        >
+          <div className="flex flex-col gap-4">
+            <p className="text-normal font-semibold text-tinta-suave">
+              «{nombre}» se mueve en Drive a la carpeta «Entregas finales».
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Boton onClick={pasar} disabled={yendo}>
+                {yendo ? "Pasando…" : "Sí, pasar"}
+              </Boton>
+              <Boton variante="contorno" onClick={() => setConfirmando(false)} disabled={yendo}>
+                Mejor no
+              </Boton>
+            </div>
+          </div>
+        </Ventana>
+      )}
     </>
   );
 }

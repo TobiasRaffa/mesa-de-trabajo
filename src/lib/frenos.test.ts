@@ -142,9 +142,17 @@ describe("no se junta basura para siempre", () => {
 
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + LIMITE.espera + 1000);
+    // Se barre una de cada tantas veces: acá se fuerza la vez que barre.
+    const azar = vi.spyOn(Math, "random").mockReturnValue(0);
     await anotarError("puerta:nuevo@prueba.test", LIMITE);
+    azar.mockRestore();
 
     expect(Object.keys(guardado)).toEqual(["puerta:nuevo@prueba.test"]);
+  });
+
+  it("una clave larguísima se guarda con largo acotado", async () => {
+    await anotarError(`puerta:${"x".repeat(5000)}@prueba.test`, LIMITE);
+    for (const clave of Object.keys(guardado)) expect(clave.length).toBeLessThanOrEqual(100);
   });
 
   it("no se lleva puesta una que todavía corre", async () => {

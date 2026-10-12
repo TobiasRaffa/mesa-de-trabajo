@@ -68,7 +68,7 @@ export function ConfigurarPieza({
         role="dialog"
         aria-modal="true"
         aria-label={`Configurar ${archivo.nombre}`}
-        className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
       >
         <EncabezadoDeVentana
           rotulo="Configurar"
