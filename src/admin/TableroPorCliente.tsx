@@ -342,8 +342,8 @@ function Columna({
           letra menuda y el contador en guía—, y lo que se leía primero en cada
           columna era una cifra suelta sin saber de qué. */}
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-guia font-extrabold tracking-wide">{titulo}</h2>
-        <span className="cifras text-normal font-extrabold leading-none text-apagado">
+        <h2 className="truncate text-normal font-extrabold tracking-wide">{titulo}</h2>
+        <span className="cifras text-menudo font-extrabold leading-none text-apagado">
           {trabajos}
         </span>
       </div>

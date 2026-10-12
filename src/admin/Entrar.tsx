@@ -127,7 +127,7 @@ export function Entrar({ volver }: {
           className={`${SALIDA} justify-start text-left`}
           onClick={() => setConCodigo(true)}
         >
-          Primera vez: tengo un código
+          Es mi primera vez
         </Boton>
 
         {/* **Olvidé mi contraseña.** Manda un link de un solo uso al correo,

@@ -111,8 +111,10 @@ export function Plegable({
           </span>
           <span className="min-w-0 flex-1">
             <span className="text-guia font-extrabold tracking-tight">{titulo}</span>
+            {/* El resumen abajo del título y no al lado: al lado, en columnas
+                angostas, partía el nombre en dos renglones. */}
             {resumen && (
-              <span className="ml-3 text-menudo font-normal text-apagado">{resumen}</span>
+              <span className="mt-0.5 block text-menudo font-normal text-apagado">{resumen}</span>
             )}
           </span>
         </button>
