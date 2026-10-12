@@ -292,6 +292,9 @@ export function ResumenDeTrabajo({
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const donde = document.activeElement?.tagName;
       if (donde === "INPUT" || donde === "SELECT" || donde === "TEXTAREA") return;
+      // Con otra ventana encima (Configurar, una confirmación), las flechas son
+      // de esa ventana: cambiar la pieza de abajo la desmontaba en la cara.
+      if (document.activeElement?.closest('[role="dialog"]') !== marco.current) return;
       e.preventDefault();
       ir(e.key === "ArrowLeft" ? -1 : 1);
     };

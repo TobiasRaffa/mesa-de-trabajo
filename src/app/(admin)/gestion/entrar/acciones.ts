@@ -50,11 +50,19 @@ import {
   codigoDeAltaDe,
   correoValido,
   personaPorCorreo,
+  personaPorId,
   seccionesDePersona,
 } from "@/lib/equipo";
 import { dondeEmpieza, seccionDeLaRuta, type Seccion } from "@/dominio/roles";
-import { pedirOtraClave } from "@/lib/olvidos";
-import { frenado, intentarYFrenar, olvidarErrores, type Limite } from "@/lib/frenos";
+import { darPorAtendido, pedirOtraClave } from "@/lib/olvidos";
+import {
+  frenado,
+  gastarCupo,
+  hayCupo,
+  intentarYFrenar,
+  olvidarErrores,
+  type Limite,
+} from "@/lib/frenos";
 import { mandarCorreo } from "@/lib/correo";
 import {
   crearLinkDeRestablecer,
@@ -270,6 +278,7 @@ export async function entrar(_previo: unknown, formulario: FormData) {
     }
 
     await olvidarIntentos(quien);
+    await darPorAtendido(persona.id);
     await abrir(persona.id);
     redirect(aDondeVa(volver, seccionesDePersona(persona)));
   }
@@ -303,6 +312,7 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   }
 
   await olvidarIntentos(quien);
+  await darPorAtendido(persona.id);
   await abrir(persona.id);
   redirect(aDondeVa(volver, seccionesDePersona(persona)));
 }
@@ -372,13 +382,20 @@ async function mandarLinkDeRestablecer(correo: string): Promise<void> {
   // **Pocos correos, aunque alguien apriete «olvidé» sin parar.** Tres por
   // persona por día y veinte en total por hora: la cuenta de Gmail tiene un
   // cupo diario, y si se gasta dejan de salir también los avisos a clientes.
-  if (await intentarYFrenar(`envio:${persona.id}`, ENVIOS_POR_PERSONA)) return;
-  if (await intentarYFrenar("envio:todos", ENVIOS_EN_TOTAL)) return;
+  //
+  // **El cupo se gasta solo cuando sale un correo**, y su período no se corre:
+  // contar los clics que no mandaban nada dejaba sin link a quien apretaba tres
+  // veces porque el correo tardaba, y alguien de afuera podía bloquearla para
+  // siempre con un pedido por día.
+  if (!(await hayCupo(`envio:${persona.id}`, ENVIOS_POR_PERSONA))) return;
+  if (!(await hayCupo("envio:todos", ENVIOS_EN_TOTAL))) return;
 
   // `null` si ya se mandó uno hace muy poco: apretar «olvidé» muchas veces no
   // llena la bandeja de nadie.
   const token = await crearLinkDeRestablecer(persona.id);
   if (!token) return;
+  await gastarCupo(`envio:${persona.id}`, ENVIOS_POR_PERSONA);
+  await gastarCupo("envio:todos", ENVIOS_EN_TOTAL);
 
   const r = await mandarCorreo(
     persona.correo,
@@ -440,11 +457,19 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
     return { ok: false as const, motivo: "Las dos contraseñas no son iguales." };
   }
 
+  // Que la persona siga en el equipo: un link de alguien dado de baja no abre.
+  if (!(await personaPorId(personaId))) {
+    await gastarLinkDeRestablecer(token);
+    return { ok: false as const, motivo: "Este link ya no sirve. Pedí uno nuevo." };
+  }
+
   // Guardar la contraseña también corta las sesiones viejas de esa persona (ver
   // `claveDesde` en `lib/claves.ts`). Después se gasta el link, para que no sirva
-  // ni una segunda vez.
+  // ni una segunda vez, y el pedido de Admin queda atendido: si no, seguía el
+  // aviso «pidió que le reinicien la contraseña» y alguien se la borraba.
   await ponerClave(personaId, clave);
   await gastarLinkDeRestablecer(token);
+  await darPorAtendido(personaId);
   await olvidarErrores(quien);
   await abrir(personaId);
   // El proxy manda a la primera sección que le toque a esa persona.
@@ -454,7 +479,15 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 export async function salir() {
   const galletas = await cookies();
   const personaId = personaDeLaGalleta(galletas.get(GALLETA_DE_GESTION)?.value);
-  if (personaId) await anotarSalida(personaId);
-  galletas.delete(GALLETA_DE_GESTION);
+  // **Se sale siempre.** Si la base no contesta al anotar la salida, la galleta
+  // de este navegador se borra igual: quedarse adentro por un error de la base
+  // es justo lo que «Salir» no puede hacer.
+  try {
+    if (personaId) await anotarSalida(personaId);
+  } catch (error) {
+    console.error("[salir] no se pudo anotar la salida:", error);
+  } finally {
+    galletas.delete(GALLETA_DE_GESTION);
+  }
   redirect("/gestion/entrar");
 }

@@ -6,10 +6,11 @@ vi.mock("@/lib/google", () => ({
   subcarpetasDe: vi.fn(),
   metadatosArchivo: vi.fn(),
   moverArchivo: vi.fn(async () => ({})),
+  olvidarDrive: vi.fn(),
 }));
 
 import { metadatosArchivo, moverArchivo, subcarpetasDe } from "@/lib/google";
-import { devolverDesdeFinales } from "@/lib/entregasFinales";
+import { devolverDesdeFinales, moverAFinales } from "@/lib/entregasFinales";
 
 const carpetas = vi.mocked(subcarpetasDe);
 const metadatos = vi.mocked(metadatosArchivo);
@@ -50,5 +51,35 @@ describe("devolver desde «Entregas finales»", () => {
 
     expect(await devolverDesdeFinales("cli", "F", "t1")).toEqual({ movida: true });
     expect(mover).toHaveBeenCalledWith("F", "fin", "t1");
+  });
+});
+
+describe("pasar a «Entregas finales»", () => {
+  it("mueve el archivo de su carpeta a finales", async () => {
+    carpetas.mockResolvedValue([
+      { id: "t1", name: "Trabajo" },
+      { id: "fin", name: "Entregas finales" },
+    ] as never);
+    metadatos.mockResolvedValue({ id: "F", name: "stickers.jpg", mimeType: "image/jpeg", parents: ["t1"] });
+
+    expect(await moverAFinales("cli", "F", "t1")).toEqual({ movida: true });
+    expect(mover).toHaveBeenCalledWith("F", "t1", "fin");
+  });
+
+  it("sin la carpeta «Entregas finales» no mueve nada y dice por qué", async () => {
+    carpetas.mockResolvedValue([{ id: "t1", name: "Trabajo" }] as never);
+    metadatos.mockResolvedValue({ id: "F", name: "stickers.jpg", mimeType: "image/jpeg", parents: ["t1"] });
+
+    const r = await moverAFinales("cli", "F", "t1");
+    expect(r.movida).toBe(false);
+    expect(mover).not.toHaveBeenCalled();
+  });
+
+  it("si ya está en finales, no lo vuelve a mover", async () => {
+    carpetas.mockResolvedValue([{ id: "fin", name: "Entregas finales" }] as never);
+    metadatos.mockResolvedValue({ id: "F", name: "stickers.jpg", mimeType: "image/jpeg", parents: ["fin"] });
+
+    expect(await moverAFinales("cli", "F", "t1")).toEqual({ movida: true });
+    expect(mover).not.toHaveBeenCalled();
   });
 });

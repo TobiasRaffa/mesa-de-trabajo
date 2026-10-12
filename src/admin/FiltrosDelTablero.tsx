@@ -14,6 +14,7 @@
 // Lo que se filtra son **trabajos**, no clientes: un cliente sigue apareciendo
 // mientras le quede algo que pase el filtro, con solo eso adentro.
 
+import { useState } from "react";
 import type { CarpetaEnElTablero } from "@/admin/datos/tablero";
 
 export type Filtros = {
@@ -191,6 +192,8 @@ export function FiltrosDelTablero({
   ].sort((a, b) => a.localeCompare(b, "es"));
 
   const puesto = hayFiltros(filtros);
+  // Plegados en el celular; arrancan abiertos si ya hay un filtro puesto.
+  const [abiertos, setAbiertos] = useState(puesto);
 
   // Cuántos clientes escribieron, para que el contador diga lo que el
   // interruptor promete.
@@ -204,7 +207,29 @@ export function FiltrosDelTablero({
     // **Sin el rótulo «Ver».** Encabezaba la fila y no decía nada que los
     // desplegables no dijeran: era una palabra más para leer antes de llegar
     // a lo que se toca.
-    <div className="mt-6 flex flex-wrap items-center gap-2 border-y border-linea py-3">
+    //
+    // **En el celular, plegados.** Con el tamaño para el dedo ocupaban tres
+    // renglones arriba de las columnas, todos los días, para algo que se usa
+    // de vez en cuando. Ahora es un botón; abierto, son los mismos controles.
+    <div className="mt-6 border-y border-linea py-3">
+      <button
+        type="button"
+        aria-expanded={abiertos}
+        onClick={() => setAbiertos(!abiertos)}
+        className="flex min-h-toque w-full items-center justify-between text-menudo font-bold
+                   tracking-tight sm:hidden"
+      >
+        <span>
+          Filtros
+          {puesto && <span className="ml-2 text-acento">· {cuantos} {cuantos === 1 ? "trabajo" : "trabajos"}</span>}
+        </span>
+        <span aria-hidden="true" className={`transition-transform ${abiertos ? "rotate-180" : ""}`}>
+          ▾
+        </span>
+      </button>
+      <div
+        className={`${abiertos ? "mt-2 flex" : "hidden"} flex-wrap items-center gap-2 sm:mt-0 sm:flex`}
+      >
 
       {quienes.length > 0 && (
         <select
@@ -281,6 +306,7 @@ export function FiltrosDelTablero({
           </button>
         </>
       )}
+      </div>
     </div>
   );
 }

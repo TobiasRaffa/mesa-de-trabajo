@@ -171,7 +171,8 @@ export async function galletaValida(
   tagDesde = 0
 ): Promise<boolean> {
   const emitida = await emitidaDeGalleta(token, valor);
-  return emitida !== null && emitida >= Math.floor(tagDesde / 1000);
+  // Dos segundos de margen por relojes de máquinas distintas (ver `sesion.ts`).
+  return emitida !== null && emitida >= Math.floor(tagDesde / 1000) - 2;
 }
 
 /** Cuándo se emitió la galleta, si la firmamos nosotros. `null` si no vale. */
@@ -310,7 +311,7 @@ export async function entradaDe(
         const carpetas = await hijasDe.get(cliente.id)!;
         if (carpetas.some((c) => c.id === carpetaId)) {
           // Entró antes de que le cambiaran la clave al cliente: ya no vale.
-          if (emitida < Math.floor((cliente.tagDesde ?? 0) / 1000)) break;
+          if (emitida < Math.floor((cliente.tagDesde ?? 0) / 1000) - 2) break;
           suCliente = cliente;
           suyas.push(carpetaId);
           break;

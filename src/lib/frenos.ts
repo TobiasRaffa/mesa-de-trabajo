@@ -112,6 +112,31 @@ export async function intentarYFrenar(quienEscrito: string, limite: Limite): Pro
   return (cuenta?.cuantos ?? 1) > limite.tope;
 }
 
+/**
+ * Un cupo con **ventana fija**: N por período, y la ventana no se corre.
+ *
+ * Es para contar envíos, no intentos. `intentarYFrenar` corre la ventana con
+ * cada pedido —está bien contra quien prueba contraseñas— pero para un cupo
+ * de correos eso permitía bloquear a alguien para siempre con un pedido por
+ * día. Acá el período arranca con el primer envío y termina cuando termina.
+ */
+export async function hayCupo(quienEscrito: string, limite: Limite): Promise<boolean> {
+  const cuenta = await almacen.uno(acotada(quienEscrito));
+  return !cuenta || cuenta.hasta < Date.now() || cuenta.cuantos < limite.tope;
+}
+
+/** Anota un uso del cupo (después de usarlo de verdad). */
+export async function gastarCupo(quienEscrito: string, limite: Limite): Promise<void> {
+  const ahora = Date.now();
+  await almacen
+    .cambiar(acotada(quienEscrito), (actual) =>
+      actual && actual.hasta >= ahora
+        ? { cuantos: actual.cuantos + 1, hasta: actual.hasta }
+        : { cuantos: 1, hasta: ahora + limite.espera }
+    )
+    .catch(() => undefined);
+}
+
 /** Entró bien: la cuenta se va. */
 export async function olvidarErrores(quien: string): Promise<void> {
   await almacen.borrar(acotada(quien));

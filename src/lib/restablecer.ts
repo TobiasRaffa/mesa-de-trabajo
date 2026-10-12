@@ -87,6 +87,19 @@ export async function gastarLinkDeRestablecer(token: string): Promise<void> {
   await almacen.borrar(huellaDelToken(token));
 }
 
+/**
+ * Los links pendientes de esa persona dejan de servir.
+ *
+ * **Al reiniciarle la contraseña o cambiarle el correo.** Un link que ya salió
+ * hacia el correo viejo, o hacia un buzón que se sospecha comprometido, no
+ * puede seguir abriendo la cuenta durante media hora.
+ */
+export async function anularLinksDe(personaId: string): Promise<void> {
+  for (const [huella, pedido] of Object.entries(await almacen.todo())) {
+    if (pedido.personaId === personaId) await almacen.borrar(huella);
+  }
+}
+
 /** El texto del correo. Corto, sin HTML, y con lo que hace falta saber. */
 export function cuerpoDeRestablecer(link: string): string {
   return [

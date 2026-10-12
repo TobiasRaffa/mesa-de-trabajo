@@ -1,14 +1,9 @@
-// Traer de vuelta lo que alguna vez se mudó a «Entregas finales».
+// Mover archivos entre la carpeta de trabajo y «Entregas finales».
 //
-// **Ya no se muda nada para allá.** Aprobar movía el archivo a la carpeta de
-// finales, y era una idea equivocada de este lado: se creía que el archivo
-// aprobado *era* la entrega final. No lo es. La entrega final es otro archivo
-// —el mismo trabajo ya terminado, en el formato que va a usarse— y lo sube una
-// persona del equipo, aparte.
-//
-// Queda la vuelta, y queda por una razón concreta: hay piezas guardadas de
-// antes que sí se mudaron. Al reabrir una de esas hay que ir a buscar el
-// archivo a donde quedó, o la pantalla diría una cosa y Drive tendría otra.
+// **Para allá lo mueve un botón, no aprobar.** Aprobar no mueve nada: la
+// agencia decide cuándo una pieza aprobada pasa a «Entregas finales», con el
+// botón de la ventana del trabajo. Y al reabrir una pieza que estaba allá, el
+// archivo vuelve a su carpeta de trabajo.
 //
 // Dos cosas que hacen esto seguro:
 //
@@ -16,12 +11,15 @@
 //     `canDelete: false`. Mover es lo único que puede hacer con un archivo, así
 //     que el peor error posible es dejarlo en la carpeta equivocada.
 //
-//   - **Si algo falla, la decisión vale igual.** Mover es una consecuencia, no
-//     una condición. Que Drive no conteste no puede deshacer lo que alguien
-//     decidió; se anota que no se pudo y sigue.
+//   - **Nunca lanza.** Quien llama decide qué hacer si Drive no contesta, y lo
+//     anota en la historia de la pieza.
+//
+// **Se pregunta a Drive sin memoria.** Lo recordado puede ser de otra máquina
+// de hace unos segundos: con eso se creía que un archivo ya estaba en finales
+// cuando no.
 
 import { esCarpetaReservada } from "@/lib/ajustes";
-import { metadatosArchivo, moverArchivo, subcarpetasDe } from "@/lib/google";
+import { metadatosArchivo, moverArchivo, olvidarDrive, subcarpetasDe } from "@/lib/google";
 
 /** El nombre exacto que se busca. Se compara sin distinguir mayúsculas. */
 const FINALES = "entregas finales";
@@ -60,6 +58,7 @@ export async function moverAFinales(
       };
     }
 
+    olvidarDrive();
     const padres = (await metadatosArchivo(archivoId)).parents ?? [];
     if (padres.includes(finales)) return { movida: true };
     if (!padres.includes(carpetaDeTrabajo)) {
@@ -101,6 +100,7 @@ export async function devolverDesdeFinales(
     // revés, un archivo que alguien ya devolvió a mano —y después borró o
     // renombró «Entregas finales»— daba «no se pudo», y la pieza reabierta
     // quedaba marcada como mudada: el portal la escondía.
+    olvidarDrive();
     const datos = await metadatosArchivo(archivoId);
     const padres = datos.parents ?? [];
 

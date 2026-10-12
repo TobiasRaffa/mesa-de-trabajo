@@ -131,7 +131,10 @@ export async function codigoDeAltaDe(id: string): Promise<string | null> {
 export async function codigoDeAltaCorrecto(id: string, escrito: string): Promise<boolean> {
   const codigo = await codigoDeAltaDe(id);
   if (!codigo) return false;
-  const a = Buffer.from(codigo);
+  // **Lo guardado también se normaliza.** El de la primera persona admin se
+  // carga a mano por SQL, y nada garantiza que venga sin guiones ni en
+  // mayúsculas: comparado tal cual, el primer ingreso fallaba siempre.
+  const a = Buffer.from(normalizarCodigo(codigo));
   const b = Buffer.from(normalizarCodigo(escrito));
   return a.length === b.length && timingSafeEqual(a, b);
 }

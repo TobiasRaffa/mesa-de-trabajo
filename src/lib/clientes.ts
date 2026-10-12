@@ -120,6 +120,9 @@ async function leerGuardado(): Promise<Record<string, AjustesDeCliente>> {
       tag: typeof v.tag === "string" ? v.tag : "",
       verEnDrive: v.verEnDrive === true,
       telefono: typeof v.telefono === "string" ? v.telefono : "",
+      // Sin esto, la fecha del tag se guardaba y nunca llegaba a la puerta:
+      // cambiar el tag no echaba a nadie.
+      tagDesde: typeof v.tagDesde === "number" ? v.tagDesde : undefined,
     };
   }
   return salida;

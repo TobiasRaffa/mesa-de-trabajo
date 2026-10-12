@@ -17,22 +17,29 @@ queda firmado con su nombre en vez de «El equipo».
 
 Lo que hay que saber para arrancar:
 
-1. **La primera vez no hay ninguna contraseña cargada**, así que la puerta
-   acepta `CLAVE_DE_ADMIN` sola y lo dice: «Primera vez».
-2. Adentro, en **Admin → El equipo**, se da de alta gente con **un correo y un
-   rol, y nada más**. No se pone contraseña: la elige esa persona la primera
-   vez que entra, y desde ahí no la sabe nadie más. Al darla de alta aparece
-   en su fila un **código de alta** (ocho letras, como `P7D6-RT85`): se lo
-   pasás por donde le hablás siempre, y nunca por el mismo canal que el link.
-   Quien todavía no entró aparece marcada: existe en la lista —se le asigna
-   trabajo, le llegan los avisos— pero nunca entró.
-3. Esa persona toca «Ya me dieron de alta: entrar con mi correo», escribe su
-   correo, **el código de alta** y la contraseña que elige. Sin el código no
-   entra: saber el correo de alguien no alcanza para quedarse con su cuenta.
-4. **En cuanto alguien tiene la suya, el arranque se cierra solo.** De ahí en
-   más `CLAVE_DE_ADMIN` no abre nada y se entra con correo y contraseña.
-   Quien se dio de alta antes de que existieran los códigos tiene en Admin el
-   botón «Generar código».
+1. **No hay clave maestra para entrar.** La primera persona de Administración
+   se carga directo en la base, con su correo y un **código de alta**. En
+   Supabase → SQL Editor (cambiá el correo, en minúsculas, y elegí un código de
+   ocho letras o números):
+
+   ```sql
+   insert into documentos (coleccion, id, datos)
+   values (
+     'equipo',
+     'admin-1',
+     '{"id":"admin-1","nombre":"Administración","correo":"TU_CORREO","avisaDeTodo":true,"rol":"admin","sueltas":[],"clientes":"todos","codigoDeAlta":"K4TP8WN2"}'::jsonb
+   )
+   on conflict (coleccion, id) do update set datos = excluded.datos;
+   ```
+
+   El `id` de la fila y el de adentro de `datos` tienen que ser el mismo.
+2. Esa persona abre `/gestion/entrar`, toca **«Es mi primera vez»**, escribe su
+   correo, el código y la contraseña que elige. Desde ahí entra con correo y
+   contraseña, y el código deja de servir.
+3. Adentro, en **Admin → El equipo**, se da de alta al resto con **un correo y
+   un rol, y nada más**. Al darla de alta aparece en su fila su código de alta:
+   se lo pasás por donde le hablás siempre, y nunca por el mismo canal que el
+   link. Sin el código no entra: saber el correo de alguien no alcanza.
 
 ### Los roles
 
@@ -71,40 +78,50 @@ te lo sacás, avisa y no lo hace.
 
 ### «Olvidé mi contraseña»
 
-No manda ningún correo, a propósito: un link que abre la aplicación sin
-contraseña es una segunda puerta para cuidar. Quien no puede entrar toca
-«Olvidé mi contraseña» y el pedido **aparece en Admin**. Ahí se le **reinicia**
-—no se le pone una nueva; nadie elige la contraseña de otro— y esa persona
-elige la suya la próxima vez que entre.
+Quien ya tiene contraseña y no se la acuerda toca «Olvidé mi contraseña» y le
+llega **un link por correo** (desde la cuenta de Gmail de `GMAIL_USUARIO`). El
+link no abre la aplicación: sirve para elegir una contraseña nueva, **vence en
+30 minutos y se usa una sola vez**. Como mucho sale uno cada dos minutos, tres
+por persona por día y veinte en total por hora.
 
-Al reiniciarle la contraseña a alguien se le genera un código de alta nuevo, y
-**sus sesiones abiertas se cierran solas**: hasta que elija la contraseña
-nueva, nadie entra con su nombre.
+El pedido además queda anotado en Admin, por si el correo no llega. Desde ahí
+se le puede **reiniciar**: se le saca la contraseña, se le genera un código de
+alta nuevo, y los links que tuviera pendientes dejan de servir. Elegir la
+contraseña por el link da el pedido por atendido solo.
+
+Quien todavía no eligió contraseña no recibe link: entra con su código.
 
 ### Las sesiones
 
 Duran **siete días** desde que se entra, y el vencimiento va firmado adentro
-de la galleta: una galleta copiada de otra máquina no dura más que eso. Se
-cierran antes si a la persona se le reinicia la contraseña, si se la saca del
-equipo, o si cambia `CLAVE_DE_ADMIN`, que es la llave que firma todas las
-sesiones. No hay lista de sesiones abiertas que mantener.
+de la galleta. Se cierran antes si a la persona se le reinicia la contraseña,
+si elige una nueva, si se la saca del equipo, si toca **«Salir»** (cierra sus
+sesiones en todos lados), o si cambia `CLAVE_DE_ADMIN`, que es la llave que
+firma todas las sesiones.
 
 Para ver o cambiar la clave con la que entra un cliente, la aplicación vuelve a
-pedir **tu** contraseña —no la llave del servidor—.
+pedir **tu** contraseña. Y cambiarle la clave a un cliente echa a quien había
+entrado con la anterior.
 
 ### Si nadie de Administración puede entrar
 
-Puede pasar: la única administradora se olvidó la contraseña y no hay otra que
-se la reinicie. La salida es **reabrir el arranque**: borrar las contraseñas
-del equipo. En Supabase, en el SQL Editor:
+Puede pasar: la única administradora se olvidó la contraseña y el correo no le
+llega. **No borres todas las contraseñas**: sin clave maestra, eso deja a todo
+el equipo afuera. Lo que se hace es darle a ella un código de alta nuevo y
+sacarle la contraseña. En Supabase → SQL Editor (cambiá el correo y el código):
 
 ```sql
-delete from documentos where coleccion = 'claves';
+update documentos
+set datos = jsonb_set(datos, '{codigoDeAlta}', '"NUEVO234"')
+where coleccion = 'equipo' and datos->>'correo' = 'CORREO_DE_LA_ADMIN';
+
+delete from documentos
+where coleccion = 'claves'
+  and id = (select id from documentos
+            where coleccion = 'equipo' and datos->>'correo' = 'CORREO_DE_LA_ADMIN');
 ```
 
-(En una computadora, borrar `datos/claves.json`.) Con eso la puerta vuelve a
-aceptar `CLAVE_DE_ADMIN`, y desde Admin se genera un código de alta para cada
-persona. Nadie pierde nada más que su contraseña: todos eligen otra.
+Después entra con «Es mi primera vez», su correo y ese código.
 
 **Lo que esto cerró**, y era peor de lo que parecía: mientras la puerta estuvo
 sacada, una sola visita a `/gestion` dejaba una galleta de treinta días que las
@@ -217,12 +234,20 @@ mostrar, y que una conversación tenga sus mensajes.
    | `SUPABASE_SERVICE_KEY` | no compila                                         |
    | `GOOGLE_SA_EMAIL`      | compila, pero no se ve ninguna carpeta ni archivo   |
    | `GOOGLE_SA_KEY`        | igual                                              |
-   | `CLAVE_DE_ADMIN`       | no compila                                         |
+   | `CLAVE_DE_ADMIN`       | no compila (solo en gestión: en el portal no va)   |
    | `SECRETO_DE_SESION`    | no compila                                         |
 
-   Las dos opcionales de correo (`GMAIL_USUARIO`, `GMAIL_CLAVE_DE_APLICACION`): sin ellas
-   la aplicación funciona igual, los avisos quedan anotados en la bandeja de
-   adentro pero no sale ningún correo.
+   Para el correo de «olvidé mi contraseña» y los avisos: `GMAIL_USUARIO`, la
+   cuenta que manda, y `GMAIL_CLAVE_DE_APLICACION`, su contraseña de
+   aplicación (no la contraseña de la cuenta). En el sitio de gestión, además,
+   `GESTION_URL` con su dirección pública sin barra al final: con eso se arma
+   el link del correo. Sin las de Gmail la aplicación funciona igual y los
+   avisos quedan en la bandeja de adentro.
+
+   **El sitio del portal** es otro sitio de Netlify desde el mismo repositorio,
+   con `SOLO_PORTAL=1` y **sin** `CLAVE_DE_ADMIN` (si la tiene, no compila).
+   Cargá cada variable en el sitio que corresponde, no como variable de todo
+   el equipo.
 
    La de errores (`NEXT_PUBLIC_SENTRY_DSN`) también es opcional: sin ella los
    errores quedan solo en el registro de Netlify. Cómo sacarla está más abajo,
@@ -261,19 +286,20 @@ En este orden, que va de lo que falla feo a lo que falla fácil:
       no se volvió a poner: parar acá y leer lo primero de este documento.
       Probá también `/gestion/chats` y `/diagnostico` directo: las dos tienen
       que mandarte a la misma puerta.
-- [ ] Entrar con `CLAVE_DE_ADMIN` (arranque), dar de alta a la primera
-      administradora, salir, y entrar con su correo, su código de alta y una
-      contraseña nueva. Volver a probar `CLAVE_DE_ADMIN`: **ya no tiene que
-      abrir**.
+- [ ] Cargar a la primera administradora con el SQL de arriba y entrar con
+      «Es mi primera vez», su correo, el código y una contraseña nueva.
+      Volver a usar el código: **ya no tiene que servir**.
+- [ ] Salir, tocar «Olvidé mi contraseña» y comprobar que llega el correo y que
+      el link deja elegir una contraseña nueva.
 - [ ] Con una persona de rol Diseño, escribir a mano `/gestion/admin` y
       `/gestion/facturas`: tiene que rebotar a su pantalla.
 - [ ] Crear un cliente de prueba con una carpeta de Drive de prueba, ponerle un
       tag, abrir su link en una ventana de incógnito. Tiene que pedir el tag, y
       con el tag mal no tiene que dejar pasar.
-- [ ] Desde ese portal de prueba, aprobar una pieza. Verificar en gestión que
-      figura aprobada y que **el archivo sigue en su carpeta de trabajo**: la
-      aplicación no lo mueve. «Entregas finales» la llena el equipo a mano con
-      el archivo terminado de verdad.
+- [ ] Desde ese portal de prueba, aprobar una pieza. En gestión tiene que
+      figurar en «Aprobado». Abrirla y tocar **«Pasar a entregas finales»**:
+      el archivo aprobado tiene que aparecer en la carpeta «Entregas finales»
+      del cliente en Drive y la pieza salir de «Aprobado».
 - [ ] Escribir un mensaje de cada lado del chat y ver que llegan los dos.
 - [ ] **Volver a desplegar sin cambiar nada** y comprobar que el cliente de
       prueba sigue ahí. Esto es lo que prueba que la base está de verdad en el
@@ -386,9 +412,9 @@ lado a otro: eso sigue sin hacerse solo, a propósito.
 
 ## Lo que todavía no está
 
-- **Nadie mira los avisos por correo todavía.** Sin `GMAIL_CLAVE_DE_APLICACION` la
-  aplicación funciona igual y los avisos quedan en la bandeja de adentro, pero
-  nadie se entera sin abrirla.
+- **Los avisos por correo dependen de Gmail.** Sin `GMAIL_CLAVE_DE_APLICACION`
+  la aplicación funciona igual y los avisos quedan en la bandeja de adentro,
+  pero nadie se entera sin abrirla.
 - **Los archivos siguen en Drive.** La aplicación no guarda ninguno: muestra lo
   que hay en Drive y anota qué pasó con cada cosa. Perder la aplicación no
   pierde ningún archivo.

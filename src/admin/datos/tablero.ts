@@ -357,6 +357,9 @@ async function ramaDelTablero(
   const yaEntregadas = new Set(
     conArchivos
       .filter(({ id }, i) =>
+        // Pasada a «Entregas finales» con el botón: también está entregada,
+        // aunque la vuelta siga figurando entre las de la carpeta.
+        (estados[id].estado === "final" && estados[id].mudada) ||
         yaSeEntrego(
           estados[id].estado,
           estados[id].versionEntregada,

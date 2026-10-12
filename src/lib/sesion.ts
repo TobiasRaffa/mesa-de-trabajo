@@ -109,7 +109,9 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
   if (desde === null || emitida < Math.floor(desde / 1000)) return null;
 
   // Y una galleta de antes de su última salida tampoco: «Salir» cierra todas.
-  if (emitida < Math.floor((await salioEl(persona.id)) / 1000)) return null;
+  // Dos segundos de margen: la salida y la galleta pueden anotarse en máquinas
+  // distintas, y un reloj apenas adelantado rechazaba la sesión recién abierta.
+  if (emitida < Math.floor((await salioEl(persona.id)) / 1000) - 2) return null;
 
   return {
     persona,
