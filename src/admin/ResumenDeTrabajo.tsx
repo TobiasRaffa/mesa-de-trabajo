@@ -303,6 +303,19 @@ export function ResumenDeTrabajo({
     return () => document.removeEventListener("keydown", alTeclado);
   });
 
+  // Lo que el pie de la ventana pregunta más de una vez sobre la pieza abierta.
+  const paraEntregar =
+    pieza !== undefined &&
+    hayAlgoParaEntregar(
+      pieza.estado,
+      pieza.versiones[pieza.versiones.length - 1]?.numero ?? 1,
+      pieza.versionEntregada
+    );
+  const comparandoEsta = pieza !== undefined && comparando === pieza.id;
+  // El número de la vuelta anterior, no cuántas hay: con «V2» y «V5» en la
+  // carpeta, «comparar con la v1» manda a buscar un archivo que no existe.
+  const vueltaAnterior = pieza?.versiones[pieza.versiones.length - 2]?.numero ?? 1;
+
   return (
     <>
       {/* La configuración se dibuja al lado y no adentro: es una ventana
@@ -517,24 +530,15 @@ export function ResumenDeTrabajo({
                 // pidiendo ser el importante. Es el mismo negro que los
                 // interruptores del tablero.
                 <Boton
-                  variante={comparando === pieza.id ? "puesto" : "contorno"}
-                  aria-pressed={comparando === pieza.id}
-                  aria-label={
-                    comparando === pieza.id
-                      ? "Solo la última"
-                      : `Comparar v${pieza.versiones[pieza.versiones.length - 2]?.numero ?? 1}`
-                  }
+                  variante={comparandoEsta ? "puesto" : "contorno"}
+                  aria-pressed={comparandoEsta}
+                  aria-label={comparandoEsta ? "Solo la última" : `Comparar v${vueltaAnterior}`}
                   className={DE_LA_IMAGEN}
-                  onClick={() => setComparando(comparando === pieza.id ? null : pieza.id)}
+                  onClick={() => setComparando(comparandoEsta ? null : pieza.id)}
                 >
                   <IconoComparar />
-                  {/* El número de la vuelta anterior, no cuántas hay: con
-                      «V2» y «V5» en la carpeta, «comparar con la v1» manda a
-                      buscar un archivo que no existe. */}
                   <span className={SOLO_EN_GRANDE}>
-                    {comparando === pieza.id
-                      ? "Solo la última"
-                      : `Comparar v${pieza.versiones[pieza.versiones.length - 2]?.numero ?? 1}`}
+                    {comparandoEsta ? "Solo la última" : `Comparar v${vueltaAnterior}`}
                   </span>
                 </Boton>
               )}
@@ -562,15 +566,7 @@ export function ResumenDeTrabajo({
                   carpetaId={c.carpetaId}
                   carpeta={pieza.nombreCompleto}
                   piezaId={pieza.id}
-                  cuantas={
-                    hayAlgoParaEntregar(
-                      pieza.estado,
-                      pieza.versiones[pieza.versiones.length - 1]?.numero ?? 1,
-                      pieza.versionEntregada
-                    )
-                      ? 1
-                      : 0
-                  }
+                  cuantas={paraEntregar ? 1 : 0}
                   dias={pieza.diasQueCorren}
                   alEntregar={recargar}
                 />
@@ -580,18 +576,13 @@ export function ResumenDeTrabajo({
                     fila, no lo encontraba, y no tenía cómo saber si le faltaba
                     hacer algo o si la pantalla estaba rota. Lo que falta es
                     siempre lo mismo y se puede decir. */}
-                {pieza.estado === "en_curso" &&
-                  !hayAlgoParaEntregar(
-                    pieza.estado,
-                    pieza.versiones[pieza.versiones.length - 1]?.numero ?? 1,
-                    pieza.versionEntregada
-                  ) && (
-                    // En el teléfono se parte en dos renglones antes que
-                    // mandar los botones de al lado a un renglón propio.
-                    <span className="min-w-0 flex-1 basis-24 text-right text-menudo leading-tight text-apagado sm:flex-none sm:basis-auto">
-                      Falta una vuelta nueva
-                    </span>
-                  )}
+                {pieza.estado === "en_curso" && !paraEntregar && (
+                  // En el teléfono se parte en dos renglones antes que
+                  // mandar los botones de al lado a un renglón propio.
+                  <span className="min-w-0 flex-1 basis-24 text-right text-menudo leading-tight text-apagado sm:flex-none sm:basis-auto">
+                    Falta una vuelta nueva
+                  </span>
+                )}
 
                 {pieza.estado === "final" && !pieza.mudada && (
                   <PasarAFinales

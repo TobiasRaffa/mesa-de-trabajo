@@ -11,8 +11,8 @@
 // suele estar al teléfono con el cliente.
 //
 // **La clave no está escrita en la pantalla.** No es que esté tapada con
-// puntitos: el texto no sale del servidor hasta que alguien lo pide con la
-// contraseña del equipo. Lo que no se manda no queda en la pantalla para el
+// puntitos: el texto no sale del servidor hasta que alguien lo pide con su
+// propia contraseña. Lo que no se manda no queda en la pantalla para el
 // que pasa por atrás, ni en la memoria del navegador.
 //
 // Son dos botones y no uno porque son dos cosas distintas: **ver** es para

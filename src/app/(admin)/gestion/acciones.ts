@@ -42,8 +42,8 @@ import {
   misCarpetas,
   todosMisClientes,
 } from "@/admin/datos/clientes";
-import { datosDeCarpeta } from "@/lib/google";
-import { plazoDe, plazoQueCorre } from "@/lib/plazos";
+import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
+import { diasValidos, plazoDe, plazoQueCorre, ponerPlazo } from "@/lib/plazos";
 import {
   habilitarCliente,
   mostrarDriveA,
@@ -58,6 +58,7 @@ import {
   leerConversacionEntera,
   LARGO_MAXIMO,
   anotarHito,
+  marcarLeido,
   type Mensaje,
 } from "@/lib/conversaciones";
 import {
@@ -76,24 +77,12 @@ import {
 } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { asignarVuelta } from "@/lib/asignaciones";
-
-/**
- * Cuántas rondas entran en el presupuesto.
- *
- * **Vive en el dominio y en ningún otro lado.** Estuvo copiado en cinco: acá,
- * dos veces en las acciones del portal, una en lo que el portal le muestra al
- * cliente, y la del dominio. El día que se pueda poner por cliente —que es
- * donde se negocia de verdad— cambiar una y olvidar las otras deja al portal
- * dejando pedir cambios que el servidor rechaza, o al revés.
- */
-const RONDAS_INCLUIDAS = RONDAS_INCLUIDAS_POR_DEFECTO;
 import {
   conSusArchivos,
   identidadDePieza,
 } from "@/lib/versiones";
 import { sacarClave } from "@/lib/claves";
 import { anularLinksDe } from "@/lib/restablecer";
-import { correoValido } from "@/lib/equipo";
 import {
   contrasenaDeQuienEsta,
   firmaDeAgencia,
@@ -120,6 +109,7 @@ import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import { marcarVistos } from "@/lib/avisos";
 import {
   cambiarPersona,
+  correoValido,
   elEquipo,
   personaPorCorreo,
   renovarCodigoDeAlta,
@@ -127,15 +117,23 @@ import {
   seccionesDePersona,
   sumarAlEquipo,
 } from "@/lib/equipo";
-import { diasValidos, ponerPlazo } from "@/lib/plazos";
 import { ponerResponsable } from "@/lib/responsables";
-import { marcarLeido } from "@/lib/conversaciones";
-import { subcarpetasDe } from "@/lib/google";
 import {
   esDiaValido,
   guardarPublicaciones,
   type DiaSuelto,
 } from "@/lib/publicaciones";
+
+/**
+ * Cuántas rondas entran en el presupuesto.
+ *
+ * **Vive en el dominio y en ningún otro lado.** Estuvo copiado en cinco: acá,
+ * dos veces en las acciones del portal, una en lo que el portal le muestra al
+ * cliente, y la del dominio. El día que se pueda poner por cliente —que es
+ * donde se negocia de verdad— cambiar una y olvidar las otras deja al portal
+ * dejando pedir cambios que el servidor rechaza, o al revés.
+ */
+const RONDAS_INCLUIDAS = RONDAS_INCLUIDAS_POR_DEFECTO;
 
 export type Resultado = { ok: true } | { ok: false; motivo: string };
 
@@ -307,9 +305,10 @@ export async function renovarLinkDeCliente(_previo: unknown, formulario: FormDat
  * pasar a nadie —ni con el link correcto—, que es el estado seguro mientras
  * alguien no decidió cuál va.
  *
- * **Pide la contraseña del equipo.** Es lo único que la pide: gestión abre sin
- * nada, pero la clave de un cliente es con lo que alguien entra a su portal, y
- * no tiene por qué estar a mano de quien se sienta en la computadora un rato.
+ * **Pide tu contraseña**, aunque ya hayas entrado. Ver o cambiar la clave de
+ * un cliente es lo único que la vuelve a pedir: es con lo que alguien entra a
+ * su portal, y no tiene por qué estar a mano de quien se sienta un rato en una
+ * computadora con la sesión de otra abierta.
  */
 export async function ponerTagDeCliente(_previo: unknown, formulario: FormData) {
   if (!(await puedoVer("admin"))) return NO_ES_TUYO;
@@ -357,7 +356,7 @@ export async function ponerTelefonoDeCliente(_previo: unknown, formulario: FormD
 }
 
 /**
- * Muestra la clave de un cliente, con la contraseña del equipo.
+ * Muestra la clave de un cliente, con tu contraseña.
  *
  * **La clave no viaja al navegador hasta acá.** La pantalla solo sabe si el
  * cliente tiene una o no; el texto llega recién cuando alguien lo pide y
@@ -413,7 +412,7 @@ export async function pedirLinkDeCarpeta(carpetaId: string): Promise<
  * identificador de Drive, subir una vuelta nueva borraba la fecha del
  * calendario sin que nadie avisara.
  */
-export type CambioDeFecha = { pieza: string; dia: DiaSuelto | null };
+type CambioDeFecha = { pieza: string; dia: DiaSuelto | null };
 
 /**
  * Guarda las fechas de publicación de una carpeta, todas juntas.
@@ -628,8 +627,8 @@ export async function entregarCarpeta(
   }
 
   const ahora = new Date().toISOString();
-  // Quién lo hizo. Hoy dice «El equipo»; el día que haya login dirá el nombre
-  // de quien apretó el botón, sin tocar nada de acá.
+  // Quién lo hizo: el nombre de quien apretó el botón, que sale de la sesión.
+  // Si no se supiera, `firmaDeAgencia` diría «El equipo».
   const firma = await firmaDeAgencia();
 
   // Cada pieza se entrega por separado y **con `cambiar`**: sobre el estado que
@@ -813,7 +812,7 @@ const porQueNo = (r: "no_existe" | "drive_no_contesta"): ResultadoDePieza => ({
       : "Drive no contestó. Probá de nuevo en un rato.",
 });
 
-export type ResultadoDePieza =
+type ResultadoDePieza =
   | { ok: true; motivo: string }
   | { ok: false; motivo: string };
 
@@ -897,7 +896,17 @@ export async function reabrirPieza(
     // No se pudo reabrir: si el archivo ya había vuelto, vuelve a finales,
     // para que Drive y la aplicación sigan diciendo lo mismo.
     if (estabaEnFinales && cliente) {
-      await moverAFinales(cliente.id, archivoEnFinales, carpetaId);
+      const deVuelta = await moverAFinales(cliente.id, archivoEnFinales, carpetaId);
+      // **Si tampoco puede volver, que quede escrito.** La pieza sigue anotada
+      // en «Entregas finales» y el archivo quedó en su carpeta: Drive y la
+      // aplicación dicen cosas distintas, y sin una línea en la historia nadie
+      // sabría por qué.
+      if (!deVuelta.movida) {
+        await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
+          commit: anotar(actual, "no_se_pudo_mover", "La aplicación", deVuelta.motivo),
+        }));
+        revalidatePath("/gestion", "layout");
+      }
     }
     return { ok: false, motivo: cambio.abort };
   }
@@ -1224,10 +1233,7 @@ export async function darDeAlta(_previo: unknown, formulario: FormData) {
   // se acababa de cerrar.
   const clientes = await alcanceDelFormulario(formulario);
   if (clientes === SIN_PERMISO_PARA_TODOS) {
-    return {
-      ok: false as const,
-      motivo: "Solo quien llega a todos los clientes puede dar «todos».",
-    };
+    return { ok: false as const, motivo: SOLO_QUIEN_LLEGA_A_TODOS };
   }
   if (!clientes) {
     return { ok: false as const, motivo: "Elegí al menos un cliente, o marcá «todos»." };
@@ -1275,10 +1281,7 @@ export async function editarDelEquipo(_previo: unknown, formulario: FormData) {
 
   const clientes = await alcanceDelFormulario(formulario, persona.clientes);
   if (clientes === SIN_PERMISO_PARA_TODOS) {
-    return {
-      ok: false as const,
-      motivo: "Solo quien llega a todos los clientes puede dar «todos».",
-    };
+    return { ok: false as const, motivo: SOLO_QUIEN_LLEGA_A_TODOS };
   }
   if (!clientes) {
     return { ok: false as const, motivo: "Elegí al menos un cliente, o marcá «todos»." };
@@ -1375,6 +1378,12 @@ export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {
   return { ok: true as const };
 }
 
+/** Lo que contesta `alcanceDelFormulario` cuando se pide «todos» sin tenerlo. */
+const SIN_PERMISO_PARA_TODOS = "sin_permiso_para_todos" as const;
+
+/** El motivo que se muestra en ese caso, igual al dar de alta y al editar. */
+const SOLO_QUIEN_LLEGA_A_TODOS = "Solo quien llega a todos los clientes puede dar «todos».";
+
 /**
  * A qué clientes llega, leído del formulario.
  *
@@ -1386,8 +1395,6 @@ export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {
  * formulario armado a mano podría mandar cualquier cosa, y una ficha con un
  * cliente inventado adentro es basura que nadie va a poder explicar después.
  */
-const SIN_PERMISO_PARA_TODOS = "sin_permiso_para_todos" as const;
-
 async function alcanceDelFormulario(
   formulario: FormData,
   /** El alcance que la persona tiene hoy, si se la está editando. */
@@ -1415,8 +1422,9 @@ async function alcanceDelFormulario(
  *
  * Es un lazo fácil de hacerse solo: quien administra se cambia el rol a
  * «Diseño» para ver cómo se ve, y desde ese momento nadie puede volver a
- * repartir roles —ni ella misma—. La llave del equipo no salva: ese camino se
- * cierra en cuanto alguien tiene contraseña. Quedaría editar un archivo a mano.
+ * repartir roles —ni ella misma—. No hay llave maestra que lo salve: la única
+ * salida sería cargar a mano una persona admin en la base, con el SQL de
+ * `DESPLIEGUE.md`.
  */
 async function dejariaSinAdmin(
   id: string,
@@ -1440,12 +1448,12 @@ async function dejariaSinAdmin(
 /**
  * Vuelve a juntar un trabajo que un renombre partió en dos.
  *
- * **Se arregla donde se rompió: en el nombre del archivo.** Un trabajo se arma
- * juntando los archivos que, después de la marca de versión, dicen lo mismo, y
- * sacarle la marca a uno lo saca del grupo y funda otro trabajo. La aplicación
- * no muda lo anotado de un lado al otro —sería lo más delicado que podría
- * hacer, y un renombre raro se llevaría una historia a un lugar inesperado—:
- * le devuelve la marca al archivo, y el grupo se rehace solo.
+ * **Se arregla en la aplicación, no en Drive.** Un trabajo se arma juntando
+ * los archivos que, después de la marca de versión, dicen lo mismo, y sacarle
+ * la marca a uno lo saca del grupo y funda otro trabajo. Unir le asigna cada
+ * vuelta del trabajo suelto al otro con `asignarVuelta`, conservando su número
+ * si no choca con uno que ya existe. En Drive no se renombra nada: los
+ * archivos quedan llamándose como los llamó el equipo.
  *
  * **Lo decide una persona, y por eso es un botón y no algo automático.** Desde
  * afuera no se puede saber si «stickers.pdf» y «stickers.jpg» son un trabajo

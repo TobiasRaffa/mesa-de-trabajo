@@ -36,11 +36,6 @@ const LARGO = 32;
  */
 const SAL_DE_MENTIRA = randomBytes(16);
 
-// El largo mínimo vive en el dominio porque además lo necesita el campo donde
-// se escribe, que corre en el navegador. Se reexporta para no obligar a nadie a
-// cambiar de puerta.
-export { LARGO_MINIMO_DE_CLAVE } from "@/dominio/claves";
-
 const esTexto = (v: unknown): v is string => typeof v === "string";
 const almacen = coleccion<string>("claves", esTexto);
 
@@ -81,18 +76,6 @@ export async function sacarClave(personaId: string): Promise<void> {
 
 export async function tieneClave(personaId: string): Promise<boolean> {
   return Boolean(await almacen.uno(personaId));
-}
-
-/**
- * Quiénes pueden entrar hoy.
- *
- * Sirve para una sola pregunta y es importante: **¿hay alguien con contraseña?**
- * Mientras no haya nadie, la puerta no se podría abrir nunca, así que acepta
- * la llave del equipo para poder cargar la primera. Ese camino se cierra solo
- * en cuanto alguien tiene la suya.
- */
-export async function hayAlguienConClave(): Promise<boolean> {
-  return Object.keys(await almacen.todo()).length > 0;
 }
 
 /**

@@ -623,25 +623,12 @@ function Trabajo({
               quieto. Suma lo de adentro: el problema tiene que verse desde
               afuera, y cuál es exactamente se ve abriendo. */}
           {c.diasConNosotros !== null && (
-            <span
-              className={`cifras shrink-0 text-micro font-extrabold ${tonoDeEspera(
-                c.diasConNosotros
-              )}`}
-              // **Con palabras para quien no ve el color.** «3d» en rojo dice
-              // «alarma» solo a quien distingue el rojo, y el `title` no lo lee
-              // nadie en un teléfono. Va como texto oculto y no como
-              // `aria-label`: en un `<span>` pelado los lectores lo ignoran.
-              title={`Lo más viejo de acá adentro lo tenemos hace ${c.diasConNosotros} ${
-                c.diasConNosotros === 1 ? "día" : "días"
-              }`}
-            >
-              <span aria-hidden="true">{c.diasConNosotros}d</span>
-              <span className="sr-only">
-                {`, lo tenemos hace ${c.diasConNosotros} ${
-                  c.diasConNosotros === 1 ? "día" : "días"
-                }`}
-              </span>
-            </span>
+            <HaceCuanto
+              cuantos={c.diasConNosotros}
+              sinEncoger
+              titulo={`Lo más viejo de acá adentro lo tenemos hace ${enDias(c.diasConNosotros)}`}
+              enPalabras={`, lo tenemos hace ${enDias(c.diasConNosotros)}`}
+            />
           )}
 
           {/* **La fecha va en el renglón y no solo al apoyar el mouse.** Es lo
@@ -656,19 +643,7 @@ function Trabajo({
               y un texto oculto le agrega «por vencer» a quien no ve el
               naranja. */}
           {c.vence && (c.vencida || c.porVencer || c.sinRevisar > 0) && (
-            <span
-              className={`cifras shrink-0 text-micro ${
-                c.vencida
-                  ? "font-extrabold text-alerta"
-                  : c.porVencer
-                    ? "font-extrabold text-espera"
-                    : "text-apagado"
-              }`}
-            >
-              {c.porVencer && !c.vencida && <span className="sr-only">por vencer, </span>}
-              {c.vencida ? "venció " : "vence "}
-              {enPalabrasElDiaDe(c.vence)}
-            </span>
+            <Vence vence={c.vence} vencida={c.vencida} porVencer={c.porVencer} sinEncoger />
           )}
         </button>
       </div>
@@ -843,21 +818,11 @@ function RenglonDePieza({
               dos idiomas, apretando el nombre del archivo, que es lo que de
               verdad hay que poder leer. */}
           {p.diasConNosotros !== null && (
-            <span
-              className={`cifras text-micro font-extrabold ${tonoDeEspera(
-                p.diasConNosotros
-              )}`}
-              title={`La tenemos nosotros hace ${p.diasConNosotros} ${
-                p.diasConNosotros === 1 ? "día" : "días"
-              }`}
-            >
-              <span aria-hidden="true">{p.diasConNosotros}d</span>
-              <span className="sr-only">
-                {`La tenemos hace ${p.diasConNosotros} ${
-                  p.diasConNosotros === 1 ? "día" : "días"
-                }`}
-              </span>
-            </span>
+            <HaceCuanto
+              cuantos={p.diasConNosotros}
+              titulo={`La tenemos nosotros hace ${enDias(p.diasConNosotros)}`}
+              enPalabras={`La tenemos hace ${enDias(p.diasConNosotros)}`}
+            />
           )}
           {/* **Un reloj a la vez.** El renglón mostraba los dos —«3d» y
               «vence el 20 sept»— y uno de los dos ya no corre: mientras la
@@ -865,22 +830,79 @@ function RenglonDePieza({
               congelado, y cuando vuelve a él lo que se cuenta es su fecha.
               Es la misma regla que ya aplica la ventana del trabajo. */}
           {p.vence && !laTenemosNosotros(p.estado) && (
-            <span
-              className={`cifras text-micro ${
-                p.vencida
-                  ? "font-extrabold text-alerta"
-                  : p.porVencer
-                    ? "font-extrabold text-espera"
-                    : "text-apagado"
-              }`}
-            >
-              {p.porVencer && !p.vencida && <span className="sr-only">por vencer, </span>}
-              {p.vencida ? "venció " : "vence "}
-              {enPalabrasElDiaDe(p.vence)}
-            </span>
+            <Vence vence={p.vence} vencida={p.vencida} porVencer={p.porVencer} />
           )}
         </span>
       </button>
     </li>
+  );
+}
+
+/** «1 día», «3 días». */
+const enDias = (cuantos: number) => `${cuantos} ${cuantos === 1 ? "día" : "días"}`;
+
+/**
+ * Hace cuánto que lo tenemos nosotros, como «3d» con el color de la espera.
+ *
+ * **Con palabras para quien no ve el color.** «3d» en rojo dice «alarma» solo
+ * a quien distingue el rojo, y el `title` no lo lee nadie en un teléfono. Va
+ * como texto oculto y no como `aria-label`: en un `<span>` pelado los lectores
+ * lo ignoran.
+ *
+ * `sinEncoger` es para el renglón de la carpeta, donde compite con el nombre y
+ * no puede achicarse.
+ */
+function HaceCuanto({
+  cuantos,
+  titulo,
+  enPalabras,
+  sinEncoger = false,
+}: {
+  cuantos: number;
+  titulo: string;
+  enPalabras: string;
+  sinEncoger?: boolean;
+}) {
+  return (
+    <span
+      className={`cifras ${sinEncoger ? "shrink-0 " : ""}text-micro font-extrabold ${tonoDeEspera(
+        cuantos
+      )}`}
+      title={titulo}
+    >
+      <span aria-hidden="true">{cuantos}d</span>
+      <span className="sr-only">{enPalabras}</span>
+    </span>
+  );
+}
+
+/**
+ * Cuándo vence, escrito y pintado.
+ *
+ * **«vence» escrito, no solo pintado.** Una fecha naranja decía «por vencer»
+ * únicamente con el color; la palabra dice «vence», y un texto oculto le
+ * agrega «por vencer» a quien no ve el naranja.
+ */
+function Vence({
+  vence,
+  vencida,
+  porVencer,
+  sinEncoger = false,
+}: {
+  vence: Date;
+  vencida: boolean;
+  porVencer: boolean;
+  sinEncoger?: boolean;
+}) {
+  return (
+    <span
+      className={`cifras ${sinEncoger ? "shrink-0 " : ""}text-micro ${
+        vencida ? "font-extrabold text-alerta" : porVencer ? "font-extrabold text-espera" : "text-apagado"
+      }`}
+    >
+      {porVencer && !vencida && <span className="sr-only">por vencer, </span>}
+      {vencida ? "venció " : "vence "}
+      {enPalabrasElDiaDe(vence)}
+    </span>
   );
 }

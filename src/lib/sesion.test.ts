@@ -22,7 +22,7 @@ process.env.CLAVE_DE_ADMIN = "la-llave-del-equipo-para-las-pruebas";
 
 const { memoriaDePruebas } = await import("@/lib/almacen/enMemoria");
 const { quienLleva } = await import("@/lib/sesion");
-const { valorDeSesion, SIN_PERSONA } = await import("@/lib/contrasena");
+const { valorDeSesion } = await import("@/lib/contrasena");
 const { ponerClave, sacarClave } = await import("@/lib/claves");
 const { sumarAlEquipo } = await import("@/lib/equipo");
 
@@ -46,7 +46,7 @@ describe("la galleta que se acaba de emitir vale", () => {
     const sesion = await quienLleva(valorDeSesion(persona.id)!);
 
     expect(sesion).not.toBeNull();
-    expect(sesion?.persona?.correo).toBe("nari@matter.test");
+    expect(sesion?.persona.correo).toBe("nari@matter.test");
   });
 
   it("entra aunque la contraseña se haya puesto un instante después de la galleta", async () => {
@@ -110,7 +110,7 @@ describe("la galleta dice quién, y el rol dice qué ve", () => {
 
 describe("la llave del equipo ya no abre nada", () => {
   it("una galleta de equipo no da sesión, aunque nadie tenga contraseña", async () => {
-    const galleta = valorDeSesion(SIN_PERSONA)!;
+    const galleta = valorDeSesion("equipo")!;
     expect(await quienLleva(galleta)).toBeNull();
   });
 });

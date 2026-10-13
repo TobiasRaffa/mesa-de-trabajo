@@ -20,7 +20,6 @@ import { clientesHabilitados } from "@/lib/clientes";
 import {
   clienteDeCarpeta,
   esCarpetaDelCliente,
-  idsDeCarpetasReales,
   olvidarCarpetas,
 } from "@/lib/carpetas";
 
@@ -61,7 +60,6 @@ describe("un cliente con Drive caído no tumba a los demás", () => {
     clientes.mockResolvedValue([cliente("A")]);
     carpetas.mockRejectedValue(new Error("Drive caído"));
 
-    expect(await idsDeCarpetasReales()).toEqual(new Set());
     expect(await esCarpetaDelCliente("lo-que-sea")).toBe(false);
   });
 });

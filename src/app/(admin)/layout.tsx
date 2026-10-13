@@ -22,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // Cuántas notificaciones sin leer, para que el número viva en la barra y se
   // vea desde cualquier pantalla y no solo desde el tablero. Si Drive no
   // contesta, la barra se dibuja igual sin número: no es lo que se vino a ver.
-  const sinLeer = sesion?.persona
+  const sinLeer = sesion
     ? await misAvisos()
         .then((a) => a.filter((x) => !x.loVi).length)
         .catch(() => 0)
@@ -33,7 +33,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     // llega abajo aunque la pantalla tenga poco contenido.
     <div className="flex min-h-screen flex-col bg-papel lg:flex-row">
       <BarraLateral
-        quien={sesion?.persona?.nombre ?? null}
+        quien={sesion?.persona.nombre ?? null}
         secciones={sesion?.secciones ?? []}
         sinLeer={sinLeer}
       />

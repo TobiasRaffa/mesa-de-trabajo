@@ -13,10 +13,11 @@
 // veces miente es peor que no tenerla. Mejor decir «El equipo» hasta que se
 // pueda decir la verdad.
 //
-// **Sigue pudiendo contestar «no sé»**, y hay un caso real: la llave del equipo.
-// Mientras nadie tenga contraseña cargada alguien tiene que poder entrar a
-// ponerlas, y esa sesión no es de nadie en particular. Lo que haga queda
-// firmado «El equipo», que es la verdad.
+// **Ya no contesta «no sé» con una sesión abierta.** Hubo una llave del equipo
+// que abría una sesión sin persona mientras nadie tuviera contraseña, para
+// poder entrar a cargarlas. Se fue: la primera persona admin se carga en la
+// base con un código de alta, y cada una entra con su correo y su contraseña.
+// Si hay sesión, hay alguien detrás; si no se sabe quién, no hay sesión.
 //
 // **Y ahora contesta además qué puede ver.** Se calcula cada vez a partir del
 // rol guardado y no se lleva adentro de la galleta: si viajara en la galleta,
@@ -25,12 +26,7 @@
 
 import { cache } from "react";
 import { cookies } from "next/headers";
-import {
-  contrasenaCorrecta,
-  GALLETA_DE_GESTION,
-  leerGalleta,
-  SIN_PERSONA,
-} from "@/lib/contrasena";
+import { GALLETA_DE_GESTION, leerGalleta } from "@/lib/contrasena";
 import { claveCorrecta, claveDesde } from "@/lib/claves";
 import { salioEl } from "@/lib/salidas";
 import { intentarYFrenar, olvidarErrores, type Limite } from "@/lib/frenos";
@@ -40,7 +36,7 @@ import {
   seccionesDePersona,
   type Persona,
 } from "@/lib/equipo";
-import { alcanzaA, type Alcance, type Seccion } from "@/dominio/roles";
+import type { Alcance, Seccion } from "@/dominio/roles";
 import { NOMBRE_DE_LA_AGENCIA } from "@/dominio/agencia";
 
 /** Cómo se firma lo que no lo manda una persona identificada. */
@@ -54,9 +50,18 @@ export const LA_AGENCIA = "El equipo";
  */
 const LIMITE_PROPIO: Limite = { tope: 10, espera: 15 * 60 * 1000 };
 
+/**
+ * El identificador con el que firmaba sus galletas la llave del equipo.
+ *
+ * Esa sesión sin persona ya no existe, pero una galleta de entonces puede
+ * seguir en algún navegador, bien firmada y sin vencer. Se rechaza a propósito
+ * y por su nombre, en vez de confiar en que nadie del equipo tenga ese id.
+ */
+const ID_DE_LA_LLAVE_VIEJA = "equipo";
+
 export type Sesion = {
-  /** Quién es. `null` con la llave del equipo, que no es de nadie. */
-  persona: Persona | null;
+  /** Quién es. Siempre hay alguien: sin persona no hay sesión. */
+  persona: Persona;
   /** Qué partes de la gestión le tocan. */
   secciones: Seccion[];
   /** A qué clientes llega. `"todos"` son los que haya, hoy y mañana. */
@@ -85,7 +90,7 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
   // **Ya no existe una sesión sin persona.** Antes la llave del equipo abría una
   // sesión de admin mientras nadie tuviera contraseña. Una galleta de ese tipo,
   // si el navegador la sigue mandando, no abre nada.
-  if (id === SIN_PERSONA) return null;
+  if (id === ID_DE_LA_LLAVE_VIEJA) return null;
 
   const persona = await personaPorId(id);
   // Se fue del equipo: la galleta que le quedó en el navegador no abre nada.
@@ -193,11 +198,6 @@ export async function miAlcance(): Promise<Alcance> {
   return (await miSesion())?.clientes ?? [];
 }
 
-/** Si quien está usando esto llega a este cliente. */
-export async function puedoVerAlCliente(clienteId: string): Promise<boolean> {
-  return alcanzaA(await miAlcance(), clienteId);
-}
-
 /**
  * El nombre con el que queda firmado lo que se hace.
  *
@@ -210,7 +210,7 @@ export async function firmaDeAgencia(): Promise<string> {
 
 /**
  * Cómo se presenta quien escribe en el chat: «Nari · Matter», o «Matter» a
- * secas durante el arranque, cuando todavía no hay persona detrás.
+ * secas cuando no hay sesión detrás y la firma es la de la agencia.
  *
  * Es lo que va arriba del campo de escribir. Decía «Sale firmado por EL
  * EQUIPO», y lo que hay que ver ahí es el nombre con el que el cliente va a
@@ -225,10 +225,9 @@ export async function comoMePresentoEnElChat(): Promise<string> {
  * Si esa es la contraseña de quien está usando esto.
  *
  * **Es la segunda pregunta antes de lo delicado**: ver o cambiar la clave con
- * la que entra un cliente. Se le pide a cada persona la suya, y no la llave del
- * equipo, que es la que firma las sesiones y no tiene por qué saberla nadie
- * más que quien configura el servidor. Durante el arranque —sesión sin
- * persona— la única contraseña que hay es esa, y se acepta.
+ * la que entra un cliente. Se le pide a cada persona la suya, y nunca
+ * `CLAVE_DE_ADMIN`: esa firma las sesiones y es la llave de la tarea diaria, y
+ * no tiene por qué saberla nadie más que quien configura el servidor.
  */
 export async function contrasenaDeQuienEsta(clave: string): Promise<boolean> {
   const sesion = await miSesion();
@@ -244,12 +243,10 @@ export async function contrasenaDeQuienEsta(clave: string): Promise<boolean> {
   // la vez no se cuele entre el «¿estoy frenado?» y el «anotá el error». Contar
   // acá también suma el intento que acierta; por eso, si acierta, se borra la
   // cuenta enseguida.
-  const quien = `propia:${sesion.persona?.id ?? SIN_PERSONA}`;
+  const quien = `propia:${sesion.persona.id}`;
   if (await intentarYFrenar(quien, LIMITE_PROPIO)) return false;
 
-  const correcta = sesion.persona
-    ? await claveCorrecta(sesion.persona.id, clave)
-    : contrasenaCorrecta(clave);
+  const correcta = await claveCorrecta(sesion.persona.id, clave);
 
   // Acertó: la cuenta se va. Erró: ya quedó contado arriba, no se suma de nuevo.
   if (correcta) await olvidarErrores(quien);

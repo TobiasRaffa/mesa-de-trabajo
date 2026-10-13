@@ -72,8 +72,9 @@ describe("guardarCalendario", () => {
   });
 
   /**
-   * Este es **el** caso. Aprobar muda el archivo a «Entregas finales», así que
-   * el listado crudo de Drive deja de incluirlo. La versión anterior lo
+   * Este es **el** caso. La vuelta aprobada se muda a «Entregas finales» —con
+   * el botón de la ventana del trabajo, o al aprobar en las piezas viejas—, así
+   * que el listado crudo de Drive deja de incluirla. La versión anterior lo
    * salteaba con un `continue` y después contestaba que sí: la pantalla decía
    * «Listo, el cliente ya lo ve así» y no se había guardado nada.
    */

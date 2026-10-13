@@ -584,25 +584,14 @@ export async function aprobadasQueSeFueron(
   ).length;
 }
 
-export async function guardarPieza(piezaId: string, estado: EstadoDePieza): Promise<void> {
-  await escribir({ [piezaId]: estado });
-}
-
-/** Guarda varias de una vez: cerrar una revisión toca todas las piezas juntas. */
-export async function guardarPiezas(
-  cambios: Record<string, EstadoDePieza>
-): Promise<void> {
-  await escribir(cambios);
-}
-
 /**
  * Aplica un cambio a una pieza **sin pisar lo que otro guardó en el medio**.
  *
- * **Es la forma correcta de mover una pieza, y `guardarPieza` no lo era.** Una
- * transición —aprobar, entregar, reabrir, cerrar la vuelta— se hacía leyendo el
- * estado, calculando el nuevo y guardándolo en tres pasos: si entre el primero
- * y el tercero alguien más movía la misma pieza, su cambio desaparecía sin
- * error y sin rastro. El cliente aprueba en el teléfono mientras la agencia
+ * **Es la forma correcta de mover una pieza, y `guardarPieza` —que ya no
+ * existe— no lo era.** Una transición —aprobar, entregar, reabrir, cerrar la
+ * vuelta— se hacía leyendo el estado, calculando el nuevo y guardándolo en tres
+ * pasos: si entre el primero y el tercero alguien más movía la misma pieza, su
+ * cambio desaparecía sin error y sin rastro. El cliente aprueba en el teléfono mientras la agencia
  * reabre desde la computadora, y una de las dos cosas no pasó nunca. Es la peor
  * clase de falla que puede tener esto, porque lo que se pierde es una decisión
  * que alguien tomó. El propio almacén construyó `cambiar` justo para esto.
@@ -672,10 +661,12 @@ export function anotar(
 /**
  * **Las piezas de una carpeta.** Es la única forma correcta de preguntarlo.
  *
- * Aprobar muda el archivo a «Entregas finales», así que Drive deja de listarlo
- * en la carpeta de trabajo. Preguntarle a Drive directamente —`archivosDe`—
- * devuelve una respuesta que es verdadera sobre Drive y falsa sobre el
- * trabajo: las piezas aprobadas desaparecen.
+ * Una pieza aprobada puede terminar en «Entregas finales»: la vuelta aprobada
+ * la mueve ahí el botón «Pasar a entregas finales» de la ventana del trabajo
+ * (y en las piezas viejas se movía sola al aprobar). Desde ese momento Drive
+ * deja de listarla en la carpeta de trabajo. Preguntarle a Drive directamente
+ * —`archivosDe`— devuelve una respuesta que es verdadera sobre Drive y falsa
+ * sobre el trabajo: las piezas que pasaron a finales desaparecen.
  *
  * Eso se coló en cinco lugares distintos, de a uno por vez, y cada uno rompía
  * algo diferente: el portal perdía de vista lo aprobado, el tablero contaba

@@ -105,7 +105,7 @@ export default async function Admin() {
         resumen={resumenDeClaves}
       >
         {/* Solo se manda **si tiene** clave, no cuál. El texto lo pide la
-            pantalla aparte, con la contraseña del equipo. */}
+            pantalla aparte, con la contraseña de quien lo pide. */}
         <ClavesDeClientes
           clientes={clientes.map((c) => ({
             id: c.id,

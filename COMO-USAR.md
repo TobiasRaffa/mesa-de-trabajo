@@ -178,8 +178,10 @@ Todo lo que elegís queda guardado al lado de la aplicación, en la carpeta
 | `frenos.json` | Cuántas veces se erró cada clave, para frenar a quien prueba |
 
 Y en `.env.local` está `CLAVE_DE_ADMIN`, la **llave maestra**: firma las
-sesiones de gestión y abre la puerta solo mientras nadie del equipo tenga
-contraseña. No es la contraseña de nadie y no hace falta que la sepa el equipo.
+sesiones de gestión y es la llave de la tarea diaria (respaldo y
+recordatorios). No abre la puerta: cada persona entra con su correo y su
+contraseña, y la primera admin se carga en la base con un código de alta. No es
+la contraseña de nadie y no hace falta que la sepa el equipo.
 
 Si está configurado Supabase, todo esto vive en la base y no en `datos/`. Las
 pantallas no cambian.

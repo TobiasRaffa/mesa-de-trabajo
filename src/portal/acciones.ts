@@ -215,8 +215,9 @@ async function piezaDeLaCarpeta(
  * entregada, y el aviso tiene que nombrar esa misma.
  */
 type LaQueMira = {
-  /** El archivo de Drive: es el que se muda al aprobar. La pieza no es un
-   *  archivo, así que su identificador no sirve para ir a buscarlo. */
+  /** El archivo de Drive: es el que después se pasa a «Entregas finales».
+   *  La pieza no es un archivo, así que su identificador no sirve para ir a
+   *  buscarlo. */
   archivoActual: string;
   /**
    * Cómo se llama el trabajo y qué número de vuelta es **según el archivo**.
@@ -300,10 +301,11 @@ export async function moverPieza(
   // recalcula. Antes se leía, se calculaba y se guardaba en tres pasos, y una
   // de las dos decisiones desaparecía sin dejar rastro.
   //
-  // **Aprobar ya no muda el archivo a «Entregas finales».** Eso está mal
-  // entendido de este lado: la entrega final es otro archivo —el PDF de
-  // imprenta, el empaquetado— que sube una persona del equipo, aparte. La pieza
-  // aprobada se queda donde está, marcada aprobada.
+  // **Aprobar ya no muda el archivo a «Entregas finales».** La pieza aprobada
+  // se queda donde está, marcada aprobada, y la vuelta aprobada pasa a finales
+  // cuando la agencia aprieta «Pasar a entregas finales» en la ventana del
+  // trabajo. Mudarla desde acá, en el clic del cliente, le sacaba la decisión
+  // a quien tiene que tomarla. (Las piezas viejas sí se mudaban al aprobar.)
   const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
     const resultado = aplicar(
       {

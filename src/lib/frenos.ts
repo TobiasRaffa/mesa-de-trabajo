@@ -59,28 +59,12 @@ export async function frenado(quien: string, limite: Limite): Promise<boolean> {
 }
 
 /**
- * Anota que erró.
- *
- * La ventana se corre con cada error: quien sigue probando no espera a que se
- * le venza la primera, espera a partir de la última. Si no, alcanzaría con
- * probar ocho, esperar el minuto y volver a probar ocho, para siempre.
- */
-export async function anotarError(quienEscrito: string, limite: Limite): Promise<void> {
-  const quien = acotada(quienEscrito);
-  const ahora = Date.now();
-  await almacen.cambiar(quien, (actual) => ({
-    cuantos: actual && actual.hasta >= ahora ? actual.cuantos + 1 : 1,
-    hasta: ahora + limite.espera,
-  }));
-  await barrerVencidas(ahora);
-}
-
-/**
  * Cuenta un intento y contesta si con este ya hay que frenar. **En un solo
  * paso atómico**, y ahí está todo el punto.
  *
- * `frenado` + `anotarError` eran dos: preguntar «¿estoy frenado?» y, más tarde,
- * sumar el error. Entre las dos, una ráfaga de pedidos a la vez pasaba entera
+ * Antes eran dos: `frenado` para preguntar «¿estoy frenado?» y, más tarde, un
+ * `anotarError` aparte —que ya no existe— para sumar el error. Entre las dos,
+ * una ráfaga de pedidos a la vez pasaba entera
  * —todos leían la misma cuenta baja antes de que ninguno sumara—, y ocho
  * intentos por minuto se convertían en cuantos entraran de golpe. Sumar y
  * comparar juntos, adentro de `cambiar`, cierra esa ventana: cada pedido ve la
@@ -89,6 +73,10 @@ export async function anotarError(quienEscrito: string, limite: Limite): Promise
  * Cuenta **antes** de validar, así que un intento correcto también suma; por
  * eso quien acierta llama después a `olvidarErrores`, que borra la cuenta. Un
  * intento fallido no llama a nadie: ya quedó contado acá.
+ *
+ * La ventana se corre con cada intento: quien sigue probando no espera a que
+ * se le venza la primera, espera a partir de la última. Si no, alcanzaría con
+ * probar ocho, esperar el minuto y volver a probar ocho, para siempre.
  */
 export async function intentarYFrenar(quienEscrito: string, limite: Limite): Promise<boolean> {
   const quien = acotada(quienEscrito);

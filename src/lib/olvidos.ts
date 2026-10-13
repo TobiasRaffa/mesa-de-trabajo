@@ -17,7 +17,7 @@
 
 import { coleccion } from "@/lib/almacen";
 
-export type Olvido = {
+type Olvido = {
   /** Cuándo lo pidió. */
   pedido: string;
   /** Cuándo se lo reiniciaron. Vacío mientras está pendiente. */
@@ -42,7 +42,7 @@ export async function pedirOtraClave(personaId: string): Promise<void> {
   await almacen.guardar(personaId, { pedido: new Date().toISOString() });
 }
 
-/** Se le reinició la contraseña: ya puede volver a entrar. */
+/** Ya pudo entrar, eligió contraseña por el link, o le reiniciaron la contraseña: el pedido queda atendido. */
 export async function darPorAtendido(personaId: string): Promise<void> {
   const guardado = await almacen.uno(personaId);
   if (!guardado) return;

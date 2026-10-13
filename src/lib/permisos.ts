@@ -457,23 +457,14 @@ export async function pasaPorFacturas(fileId: string): Promise<boolean> {
 }
 
 /**
- * Si esto cuelga del árbol de algún cliente, mire quien mire.
- *
- * Es para gestión, y por eso **no** respeta lo escondido: la agencia tiene que
- * poder volver a prender lo que apagó. Sirve para no dejar que una pantalla de
- * gestión toque un identificador suelto de Drive que no sea de ningún cliente.
- */
-export async function esDeAlgunCliente(id: string): Promise<boolean> {
-  return cuelgaDeAlguna(id, await carpetasAdministradas());
-}
-
-/**
  * Si algo —carpeta o archivo— es una de estas raíces o cuelga de alguna.
  *
- * Es `esDeAlgunCliente` con las raíces elegidas por quien pregunta: la
- * gestión pasa **sus** clientes, no todos, para que alguien acotado a dos
- * clientes no pueda esconder o mostrar cosas de un tercero sabiendo el
- * identificador.
+ * Es para gestión, y por eso **no** respeta lo escondido: la agencia tiene que
+ * poder volver a prender lo que apagó. Era `esDeAlgunCliente` —que ya no
+ * existe y miraba todos los clientes— con las raíces elegidas por quien
+ * pregunta: la gestión pasa **sus** clientes, no todos, para que alguien
+ * acotado a dos clientes no pueda esconder o mostrar cosas de un tercero
+ * sabiendo el identificador.
  */
 export async function cuelgaDeAlguna(id: string, raices: string[]): Promise<boolean> {
   if (raices.includes(id)) return true;

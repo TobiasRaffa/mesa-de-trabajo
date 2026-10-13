@@ -21,6 +21,23 @@
 import { esCarpetaReservada } from "@/lib/ajustes";
 import { metadatosArchivo, moverArchivo, olvidarDrive, subcarpetasDe } from "@/lib/google";
 
+type ResultadoDeMudanza =
+  | { movida: true }
+  | { movida: false; motivo: string };
+
+/**
+ * Lo que se contesta cuando Drive tiró un error en el medio.
+ *
+ * Es el «nunca lanza» de las dos mudanzas: el error se vuelve un motivo que
+ * quien llama puede anotar en la historia de la pieza.
+ */
+function noSePudo(error: unknown): ResultadoDeMudanza {
+  return {
+    movida: false,
+    motivo: error instanceof Error ? error.message : "Drive no contestó.",
+  };
+}
+
 /** El nombre exacto que se busca. Se compara sin distinguir mayúsculas. */
 const FINALES = "entregas finales";
 
@@ -50,6 +67,11 @@ export async function moverAFinales(
   carpetaDeTrabajo: string
 ): Promise<ResultadoDeMudanza> {
   try {
+    // **Sin memoria desde la primera pregunta**, que es la de la carpeta de
+    // finales: `subcarpetasDe` recuerda, y una lista de hace unos segundos
+    // puede no tener la carpeta que alguien acaba de crear —o tener una que ya
+    // se borró—.
+    olvidarDrive();
     const finales = await carpetaDeFinales(clienteId);
     if (!finales) {
       return {
@@ -58,7 +80,6 @@ export async function moverAFinales(
       };
     }
 
-    olvidarDrive();
     const padres = (await metadatosArchivo(archivoId)).parents ?? [];
     if (padres.includes(finales)) return { movida: true };
     if (!padres.includes(carpetaDeTrabajo)) {
@@ -68,16 +89,9 @@ export async function moverAFinales(
     await moverArchivo(archivoId, carpetaDeTrabajo, finales);
     return { movida: true };
   } catch (error) {
-    return {
-      movida: false,
-      motivo: error instanceof Error ? error.message : "Drive no contestó.",
-    };
+    return noSePudo(error);
   }
 }
-
-export type ResultadoDeMudanza =
-  | { movida: true }
-  | { movida: false; motivo: string };
 
 /**
  * Devuelve un archivo desde «Entregas finales» a su carpeta de trabajo.
@@ -100,6 +114,9 @@ export async function devolverDesdeFinales(
     // revés, un archivo que alguien ya devolvió a mano —y después borró o
     // renombró «Entregas finales»— daba «no se pudo», y la pieza reabierta
     // quedaba marcada como mudada: el portal la escondía.
+    //
+    // Se olvida lo recordado antes de las dos preguntas, la del archivo y la
+    // de la carpeta de finales: las dos tienen que ser de ahora.
     olvidarDrive();
     const datos = await metadatosArchivo(archivoId);
     const padres = datos.parents ?? [];
@@ -119,9 +136,6 @@ export async function devolverDesdeFinales(
     await moverArchivo(archivoId, finales, carpetaDeTrabajo);
     return { movida: true };
   } catch (error) {
-    return {
-      movida: false,
-      motivo: error instanceof Error ? error.message : "Drive no contestó.",
-    };
+    return noSePudo(error);
   }
 }

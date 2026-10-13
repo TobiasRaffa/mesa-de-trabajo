@@ -51,6 +51,7 @@ import { VueltaSinAsignar } from "@/admin/VueltaSinAsignar";
 import { ResumenDeTrabajo, type TrabajoParaMirar } from "@/admin/ResumenDeTrabajo";
 import { Visibilidad } from "@/admin/Visibilidad";
 import { Estado } from "@/ui/Estado";
+import { Pastilla } from "@/ui/Pastilla";
 import { laTenemosNosotros, sigueEnJuego } from "@/dominio/pieza";
 import { coincide } from "@/dominio/texto";
 import { haceCuanto } from "@/lib/fechas";
@@ -601,9 +602,7 @@ function FilaCliente({
             </Link>
           </h3>
           {apagado && (
-            <span className="bg-tinta px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-lienzo">
-              Sin acceso
-            </span>
+            <Pastilla>Sin acceso</Pastilla>
           )}
           {!apagado && sinClave && (
             <span className="bg-espera-borde px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-tinta">
@@ -879,9 +878,7 @@ function FilaCarpeta({
             </span>
           )}
           {oculta && (
-            <span className="bg-tinta px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-lienzo">
-              Oculta
-            </span>
+            <Pastilla>Oculta</Pastilla>
           )}
           {CALENDARIO_ACTIVO && carpeta.vista === "calendario" && !oculta && !carpeta.reservada && (
             <span className="bg-acento-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-acento">
@@ -1164,9 +1161,7 @@ function FilaArchivo({
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
           <Estado estado={archivo.estado} mirada="agencia" />
           {!archivo.visible && (
-            <span className="bg-tinta px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-lienzo">
-              Oculto
-            </span>
+            <Pastilla>Oculto</Pastilla>
           )}
           {archivo.mudada && (
             <span className="text-micro font-extrabold uppercase tracking-wider text-apagado">

@@ -253,8 +253,7 @@ export type ArchivoDrive = {
  */
 async function todasLasPaginas<T>(
   urlSinPagina: string,
-  token: string,
-  queNoHay: string
+  queNoHay = "error desconocido"
 ): Promise<T[]> {
   const salida: T[] = [];
   let pagina: string | undefined;
@@ -279,13 +278,12 @@ export async function listarCarpeta(folderId: string): Promise<ArchivoDrive[]> {
 }
 
 async function pedirListado(folderId: string): Promise<ArchivoDrive[]> {
-  const token = await tokenDeGoogle();
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
   const fields = encodeURIComponent(
     "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink)"
   );
   const url = `${DRIVE}/files?q=${q}&fields=${fields}&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-  return todasLasPaginas<ArchivoDrive>(url, token, "error desconocido");
+  return todasLasPaginas<ArchivoDrive>(url);
 }
 
 const CARPETA = "application/vnd.google-apps.folder";
@@ -310,13 +308,12 @@ export async function subcarpetasDe(folderId: string): Promise<CarpetaDrive[]> {
 }
 
 async function pedirSubcarpetas(folderId: string): Promise<CarpetaDrive[]> {
-  const token = await tokenDeGoogle();
   const q = encodeURIComponent(
     `'${folderId}' in parents and mimeType = '${CARPETA}' and trashed=false`
   );
   const fields = encodeURIComponent("nextPageToken,files(id,name,webViewLink,modifiedTime)");
   const url = `${DRIVE}/files?q=${q}&fields=${fields}&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-  return todasLasPaginas<CarpetaDrive>(url, token, "error desconocido");
+  return todasLasPaginas<CarpetaDrive>(url);
 }
 
 /**
@@ -331,13 +328,12 @@ export async function carpetasCompartidas(): Promise<CarpetaDrive[]> {
 }
 
 async function pedirCompartidas(): Promise<CarpetaDrive[]> {
-  const token = await tokenDeGoogle();
   const q = encodeURIComponent(
     `sharedWithMe and mimeType = '${CARPETA}' and trashed=false`
   );
   const fields = encodeURIComponent("nextPageToken,files(id,name,webViewLink,modifiedTime)");
   const url = `${DRIVE}/files?q=${q}&fields=${fields}&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-  return todasLasPaginas<CarpetaDrive>(url, token, "error desconocido");
+  return todasLasPaginas<CarpetaDrive>(url);
 }
 
 /** Los archivos de una carpeta, sin las subcarpetas. */
@@ -400,38 +396,6 @@ export type MetadatosArchivo = {
 
 // Datos de un archivo puntual, incluidas las carpetas que lo contienen.
 // Los `parents` son lo que permite verificar que el pedido sea legítimo.
-/**
- * Le cambia el nombre a un archivo en Drive.
- *
- * **Es la única escritura de nombres que hace la aplicación**, y existe para
- * una sola cosa: volver a juntar un trabajo que un renombre partió en dos. Lo
- * pide una persona, con el botón de «unir», después de mirar los dos.
- *
- * Se escribe en el Drive del cliente, así que lo que se manda es exactamente
- * lo que se calculó: nada de armar el nombre acá adentro.
- */
-export async function renombrarArchivo(fileId: string, nombre: string): Promise<void> {
-  // Lo recordado quedó viejo en el momento en que esto cambia algo.
-  olvidarDrive();
-  try {
-    const r = await aDrive(
-      `${DRIVE}/files/${encodeURIComponent(fileId)}?fields=id,name&supportsAllDrives=true`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: nombre }),
-      }
-    );
-    const data = await r.json();
-    if (!r.ok) {
-      throw new Error("Drive: " + (data.error?.message ?? "no pude renombrar el archivo"));
-    }
-  } finally {
-    // Lo leído mientras el PATCH viajaba es el nombre viejo: igual que al mover.
-    olvidarDrive();
-  }
-}
-
 export async function metadatosArchivo(fileId: string): Promise<MetadatosArchivo> {
   return conMemoria(`archivo:${fileId}`, () => pedirMetadatos(fileId));
 }

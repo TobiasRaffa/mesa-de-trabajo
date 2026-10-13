@@ -14,8 +14,7 @@ const guardado = memoriaDePruebas.ver("claves");
 // incluido— así que lo que pasa acá dice algo de lo que va a pasar de verdad.
 vi.mock("@/lib/almacen", async () => (await import("@/lib/almacen/enMemoria")).memoriaDePruebas);
 
-const { claveCorrecta, claveDesde, hayAlguienConClave, ponerClave, sacarClave, tieneClave } =
-  await import("@/lib/claves");
+const { claveCorrecta, claveDesde, ponerClave, tieneClave } = await import("@/lib/claves");
 
 const NARI = "nari";
 const OTRA = "otra";
@@ -73,28 +72,6 @@ describe("una contraseña sirve solo para su dueña", () => {
 
     guardado[OTRA] = "la-de-otra";
     await expect(claveCorrecta(OTRA, "la-de-otra")).resolves.toBe(false);
-  });
-});
-
-describe("el arranque se cierra solo", () => {
-  // Mientras nadie tenga contraseña, la puerta acepta la llave del equipo para
-  // poder cargar la primera. En cuanto alguien tiene la suya, ese camino deja
-  // de existir.
-  it("sin nadie cargado, hay que arrancar", async () => {
-    await expect(hayAlguienConClave()).resolves.toBe(false);
-  });
-
-  it("con una alcanza para cerrarlo", async () => {
-    await ponerClave(NARI, "la-de-nari-2026");
-    await expect(hayAlguienConClave()).resolves.toBe(true);
-  });
-
-  it("y si se borran todas, vuelve a abrirse", async () => {
-    // No es una puerta trasera: es que si no, la aplicación quedaría cerrada
-    // con la llave adentro y sin forma de entrar a poner una contraseña.
-    await ponerClave(NARI, "la-de-nari-2026");
-    await sacarClave(NARI);
-    await expect(hayAlguienConClave()).resolves.toBe(false);
   });
 });
 

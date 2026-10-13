@@ -57,7 +57,6 @@ vi.mock("@/lib/google", async (original) => ({
   }),
   comentariosDeArchivo: vi.fn(async () => []),
   carpetasCompartidas: vi.fn(async () => [{ id: CLIENTE.id, name: CLIENTE.nombre }]),
-  renombrarArchivo: vi.fn(async () => {}),
 }));
 
 // Del lado de la agencia: una sesión que puede todo y ve a este cliente.
@@ -270,7 +269,6 @@ describe("una pieza de punta a punta", () => {
   it("unir dos trabajos se anota en la aplicación, sin renombrar nada en Drive", async () => {
     drive.subir(CARPETA, "f-pdf", "stickers.jpg");
     drive.subir(CARPETA, "f-png", "stickers.png");
-    const { renombrarArchivo } = await import("@/lib/google");
 
     expect(await gestion.unirConLaOtra(CARPETA, `${CARPETA}::stickers.png`)).toEqual({ ok: true });
     const pieza = await loQueVeLaAgencia();
@@ -279,6 +277,5 @@ describe("una pieza de punta a punta", () => {
       ["f-png", 2],
     ]);
     expect(drive.carpetas[CARPETA].map((a) => a.name)).toEqual(["stickers.jpg", "stickers.png"]);
-    expect(renombrarArchivo).not.toHaveBeenCalled();
   });
 });

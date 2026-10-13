@@ -6,10 +6,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   DURACION_DE_SESION,
-  galletaDeGestionValida,
   leerGalleta,
   personaDeLaGalleta,
-  SIN_PERSONA,
   valorDeSesion,
 } from "@/lib/contrasena";
 
@@ -24,10 +22,10 @@ describe("la galleta dice de quién es", () => {
     expect(personaDeLaGalleta(valorDeSesion(NARI)!)).toBe(NARI);
   });
 
-  it("y la llave del equipo no es nadie", () => {
-    // El arranque: alguien tiene que poder entrar a cargar la primera
-    // contraseña, y esa sesión no es de nadie en particular.
-    expect(personaDeLaGalleta(valorDeSesion(SIN_PERSONA)!)).toBe(SIN_PERSONA);
+  it("una galleta de la vieja llave del equipo se sigue leyendo tal cual", () => {
+    // La firma no sabe de personas: lee el identificador que le dieron. Que
+    // `"equipo"` no abra nada lo decide `quienLleva`, en `sesion.ts`.
+    expect(personaDeLaGalleta(valorDeSesion("equipo")!)).toBe("equipo");
   });
 });
 
@@ -67,7 +65,6 @@ describe("no se puede falsear", () => {
     delete process.env.CLAVE_DE_ADMIN;
 
     expect(valorDeSesion(NARI)).toBeNull();
-    expect(galletaDeGestionValida("lo-que-sea.lo-que-sea")).toBe(false);
   });
 });
 

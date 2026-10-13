@@ -4,14 +4,13 @@
 // bien redondeadas, texto pesado y apretado, sin sombras difusas. Se tiene que
 // ver que alguien los puso ahí.
 //
-// Seis variantes, y cada una dice algo distinto sobre lo que va a pasar:
+// Cinco variantes, y cada una dice algo distinto sobre lo que va a pasar:
 //
 //   principal   el camino que se propone. Lima macizo con tinta encima: el
 //               color de la marca, reservado para lo que más importa.
 //   aprobar     el acto que cierra una pieza. La misma lima, porque aprobar
 //               ES la acción principal del portal.
 //   contorno    una acción real pero no la propuesta. Borde negro, sin relleno.
-//   fantasma    acciones de apoyo -- ampliar, comparar, cerrar.
 //   sutil       lo que existe pero no se quiere invitar.
 //   puesto      un botón que se prende y se apaga —comparar— mientras está
 //               prendido. Tinta maciza, como los interruptores del tablero:
@@ -23,14 +22,13 @@
 
 import type { ComponentProps } from "react";
 
-type Variante = "principal" | "aprobar" | "contorno" | "fantasma" | "sutil" | "puesto";
+type Variante = "principal" | "aprobar" | "contorno" | "sutil" | "puesto";
 type Tamano = "normal" | "chico";
 
 const VARIANTES: Record<Variante, string> = {
   principal: "bg-lima text-tinta hover:bg-lima-hover",
   aprobar: "bg-lima text-tinta hover:bg-lima-hover",
   contorno: "border-2 border-tinta bg-transparent text-tinta hover:bg-tinta hover:text-lienzo",
-  fantasma: "bg-hueco text-tinta hover:bg-linea",
   sutil: "bg-transparent text-apagado hover:text-tinta",
   // Con el mismo borde que `contorno`, para que prenderlo no cambie su tamaño.
   puesto: "border-2 border-tinta bg-tinta text-lienzo hover:bg-tinta-suave hover:border-tinta-suave",

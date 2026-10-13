@@ -183,9 +183,10 @@ export function FiltrosDelTablero({
   // **Del árbol entero.** Salían del primer nivel, así que quien solo lleva
   // subcarpetas no aparecía en la lista: su nombre no se podía elegir aunque
   // tuviera trabajo asignado.
+  const todas = todasLasDelArbol(carpetas);
   const quienes = [
     ...new Set(
-      todasLasDelArbol(carpetas)
+      todas
         .map((c) => c.asignadaA)
         .filter((q): q is string => q !== null)
     ),
@@ -198,7 +199,7 @@ export function FiltrosDelTablero({
   // Cuántos clientes escribieron, para que el contador diga lo que el
   // interruptor promete.
   const clientesQueEscribieron = new Set(
-    todasLasDelArbol(carpetas)
+    todas
       .filter((c) => c.sinLeer > 0)
       .map((c) => c.clienteId)
   ).size;
@@ -230,88 +231,87 @@ export function FiltrosDelTablero({
       <div
         className={`${abiertos ? "mt-2 flex" : "hidden"} flex-wrap items-center gap-2 sm:mt-0 sm:flex`}
       >
+        {quienes.length > 0 && (
+          <select
+            aria-label="Quién lo lleva"
+            value={filtros.quien ?? ""}
+            onChange={(e) => onCambiar({ ...filtros, quien: e.target.value || null })}
+            className={DESPLEGABLE}
+          >
+            <option value="">Todo el equipo</option>
+            {quienes.map((q) => (
+              <option key={q} value={q}>
+                {q}
+              </option>
+            ))}
+          </select>
+        )}
 
-      {quienes.length > 0 && (
         <select
-          aria-label="Quién lo lleva"
-          value={filtros.quien ?? ""}
-          onChange={(e) => onCambiar({ ...filtros, quien: e.target.value || null })}
+          aria-label="Lo ve el cliente"
+          value={filtros.visible === null ? "" : filtros.visible ? "si" : "no"}
+          onChange={(e) =>
+            onCambiar({
+              ...filtros,
+              visible: e.target.value === "" ? null : e.target.value === "si",
+            })
+          }
           className={DESPLEGABLE}
         >
-          <option value="">Todo el equipo</option>
-          {quienes.map((q) => (
-            <option key={q} value={q}>
-              {q}
-            </option>
-          ))}
+          <option value="">Visibles y ocultos</option>
+          <option value="si">Solo los visibles</option>
+          <option value="no">Solo los ocultos</option>
         </select>
-      )}
 
-      <select
-        aria-label="Lo ve el cliente"
-        value={filtros.visible === null ? "" : filtros.visible ? "si" : "no"}
-        onChange={(e) =>
-          onCambiar({
-            ...filtros,
-            visible: e.target.value === "" ? null : e.target.value === "si",
-          })
-        }
-        className={DESPLEGABLE}
-      >
-        <option value="">Visibles y ocultos</option>
-        <option value="si">Solo los visibles</option>
-        <option value="no">Solo los ocultos</option>
-      </select>
+        <BotonDeFiltro
+          puesto={filtros.soloVencidos}
+          onTocar={() => onCambiar({ ...filtros, soloVencidos: !filtros.soloVencidos })}
+        >
+          Vencidos
+        </BotonDeFiltro>
 
-      <Interruptor
-        puesto={filtros.soloVencidos}
-        onTocar={() => onCambiar({ ...filtros, soloVencidos: !filtros.soloVencidos })}
-      >
-        Vencidos
-      </Interruptor>
+        {/* **Dice lo que filtra.** Se llamaba «Con mensajes» y los mensajes son
+            del cliente, no del trabajo: puesto, dejaba todos los trabajos de los
+            clientes que escribieron —que es lo correcto— pero el contador de al
+            lado seguía diciendo «7 trabajos», y el nombre hacía esperar siete
+            conversaciones. */}
+        <BotonDeFiltro
+          puesto={filtros.soloSinLeer}
+          onTocar={() => onCambiar({ ...filtros, soloSinLeer: !filtros.soloSinLeer })}
+        >
+          Clientes que escribieron
+        </BotonDeFiltro>
 
-      {/* **Dice lo que filtra.** Se llamaba «Con mensajes» y los mensajes son
-          del cliente, no del trabajo: puesto, dejaba todos los trabajos de los
-          clientes que escribieron —que es lo correcto— pero el contador de al
-          lado seguía diciendo «7 trabajos», y el nombre hacía esperar siete
-          conversaciones. */}
-      <Interruptor
-        puesto={filtros.soloSinLeer}
-        onTocar={() => onCambiar({ ...filtros, soloSinLeer: !filtros.soloSinLeer })}
-      >
-        Clientes que escribieron
-      </Interruptor>
-
-      {/* Cuántos quedaron, y cómo salir. Un tablero filtrado que no dice que
-          está filtrado es la forma más fácil de creer que no hay trabajo. */}
-      {puesto && (
-        <>
-          <span className="text-menudo text-apagado">
-            {cuantos} {cuantos === 1 ? "trabajo" : "trabajos"}
-            {filtros.soloSinLeer && clientesQueEscribieron > 0 && (
-              <>
-                {" · "}
-                {clientesQueEscribieron}{" "}
-                {clientesQueEscribieron === 1 ? "cliente" : "clientes"}
-              </>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={() => onCambiar(SIN_FILTROS)}
-            className="min-h-toque px-1 text-menudo font-bold tracking-tight text-acento underline underline-offset-4
-                       sm:min-h-0 sm:h-8"
-          >
-            Ver todo
-          </button>
-        </>
-      )}
+        {/* Cuántos quedaron, y cómo salir. Un tablero filtrado que no dice que
+            está filtrado es la forma más fácil de creer que no hay trabajo. */}
+        {puesto && (
+          <>
+            <span className="text-menudo text-apagado">
+              {cuantos} {cuantos === 1 ? "trabajo" : "trabajos"}
+              {filtros.soloSinLeer && clientesQueEscribieron > 0 && (
+                <>
+                  {" · "}
+                  {clientesQueEscribieron}{" "}
+                  {clientesQueEscribieron === 1 ? "cliente" : "clientes"}
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => onCambiar(SIN_FILTROS)}
+              className="min-h-toque px-1 text-menudo font-bold tracking-tight text-acento underline underline-offset-4
+                         sm:min-h-0 sm:h-8"
+            >
+              Ver todo
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-function Interruptor({
+function BotonDeFiltro({
   puesto,
   onTocar,
   children,

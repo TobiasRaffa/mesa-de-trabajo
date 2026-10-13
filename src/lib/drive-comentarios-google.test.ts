@@ -23,7 +23,6 @@ import {
   metadatosArchivo,
   moverArchivo,
   olvidarDrive,
-  renombrarArchivo,
 } from "@/lib/google";
 
 type Contestar = (url: string, init?: RequestInit) => Promise<Response> | Response;
@@ -113,18 +112,6 @@ describe("lo que la aplicación cambia en Drive se ve enseguida", () => {
     expect((await subcarpetasDe("A")).map((a) => a.id)).toEqual([]);
   });
 
-  it("renombrar: tampoco", async () => {
-    const { soltar } = conPatchColgado();
-
-    const renombrando = renombrarArchivo("f1", "nuevo.pdf");
-    await subcarpetasDe("A");
-
-    soltar();
-    await renombrando;
-
-    await subcarpetasDe("A");
-    expect(aDrive("/files?q=")).toHaveLength(2);
-  });
 });
 
 describe("los comentarios de un archivo", () => {

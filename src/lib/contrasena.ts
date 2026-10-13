@@ -1,8 +1,10 @@
-// La contraseña que protege lo delicado de administración.
+// La galleta de gestión y la llave que la firma.
 //
-// Hoy protege una sola cosa: **ver o cambiar la clave de un cliente**. Es el
-// dato con el que alguien entra a su portal, y estaba a la vista de cualquiera
-// que abriera la pantalla.
+// Empezó siendo una contraseña única que protegía lo delicado de
+// administración: **ver o cambiar la clave de un cliente**, el dato con el que
+// alguien entra a su portal, que estaba a la vista de cualquiera que abriera la
+// pantalla. Eso ahora lo protege la contraseña de cada persona
+// (`contrasenaDeQuienEsta`, en `sesion.ts`), y acá quedó la firma.
 //
 // Durante un tiempo esto fue **una cortina y no una puerta**: protegía ver la
 // clave de un cliente, y nada más. El resto de gestión —el árbol de clientes,
@@ -16,35 +18,26 @@
 // ni al diagnóstico sin la galleta de acá, así que una pantalla nueva nace
 // protegida sin que nadie tenga que acordarse.
 //
-// **Ya no es la llave del equipo: ahora cada una entra con la suya.** Esto
-// quedó para dos cosas. Una, seguir protegiendo la clave de un cliente. La
-// otra, firmar la galleta de sesión: como la firma sale de acá, cambiar
-// `CLAVE_DE_ADMIN` echa a todo el mundo en el acto, sin una lista de sesiones
-// abiertas que después nadie mantiene.
+// **`CLAVE_DE_ADMIN` ya no es una contraseña con la que se entra: cada una
+// entra con su correo y la suya.** Hoy hace dos cosas, y ninguna abre la
+// puerta. Una, firmar las sesiones de gestión: como la firma sale de acá,
+// cambiarla echa a todo el mundo en el acto, sin una lista de sesiones
+// abiertas que después nadie mantiene. La otra, ser la llave de la tarea
+// diaria (respaldo y recordatorios).
 //
-// Sale de una variable de entorno y no del código: una contraseña escrita en
-// el fuente termina en el repositorio, y de ahí no sale más.
+// Sale de una variable de entorno y no del código: una llave escrita en el
+// fuente termina en el repositorio, y de ahí no sale más.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export function hayContrasena(): boolean {
-  return Boolean(process.env.CLAVE_DE_ADMIN?.trim());
-}
-
 /**
- * Compara en tiempo constante.
+ * Si hay con qué firmar las sesiones.
  *
- * `===` tarda distinto según cuántos caracteres coinciden, y esa diferencia se
- * puede medir para ir adivinando de a un carácter.
+ * Sin `CLAVE_DE_ADMIN` no se puede emitir ni verificar ninguna galleta, así
+ * que nadie entra: el lado seguro del error.
  */
-export function contrasenaCorrecta(escrita: string): boolean {
-  const esperada = process.env.CLAVE_DE_ADMIN?.trim();
-  // Sin contraseña configurada no se abre nada: el lado seguro del error.
-  if (!esperada) return false;
-
-  const a = Buffer.from(esperada);
-  const b = Buffer.from(String(escrita ?? "").trim());
-  return a.length === b.length && timingSafeEqual(a, b);
+export function hayLlaveDeSesion(): boolean {
+  return Boolean(process.env.CLAVE_DE_ADMIN?.trim());
 }
 
 // ---------------------------------------------------------------------------
@@ -64,17 +57,7 @@ export const GALLETA_DE_GESTION = "mdt_gestion";
  */
 export const DURACION_DE_SESION = 60 * 60 * 24 * 7;
 
-/**
- * Quién entró con la llave del equipo y no con la suya.
- *
- * Es el arranque: la primera vez no hay ninguna contraseña cargada, así que
- * alguien tiene que poder entrar a ponerlas. Lo que haga queda firmado «El
- * equipo», igual que antes de que existiera el login, porque de verdad no se
- * sabe quién es.
- */
-export const SIN_PERSONA = "equipo";
-
-export type Galleta = {
+type Galleta = {
   personaId: string;
   /** Cuándo se emitió, en segundos desde 1970. */
   emitida: number;
@@ -144,10 +127,6 @@ export function leerGalleta(
 export function personaDeLaGalleta(valor: string | undefined): string | null {
   return leerGalleta(valor)?.personaId ?? null;
 }
-
-/** Si esta galleta la firmamos nosotros. */
-export const galletaDeGestionValida = (valor: string | undefined): boolean =>
-  personaDeLaGalleta(valor) !== null;
 
 function firmarSesion(personaId: string, emitida: number): string | null {
   const clave = process.env.CLAVE_DE_ADMIN?.trim();

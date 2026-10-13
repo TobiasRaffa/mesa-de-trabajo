@@ -231,7 +231,7 @@ async function aQuienesLesToca(
   clienteId: string,
   carpetaId: string
 ): Promise<Persona[]> {
-  const [todos, quienLleva] = await Promise.all([
+  const [todos, responsable] = await Promise.all([
     quienesRecibenTodo(),
     quienLlevaEsto(clienteId, carpetaId),
   ]);
@@ -247,7 +247,7 @@ async function aQuienesLesToca(
   const porId = new Map(
     todos.filter((p) => alcanzaA(p.clientes, clienteId)).map((p) => [p.id, p])
   );
-  if (quienLleva) porId.set(quienLleva.id, quienLleva);
+  if (responsable) porId.set(responsable.id, responsable);
   return [...porId.values()];
 }
 

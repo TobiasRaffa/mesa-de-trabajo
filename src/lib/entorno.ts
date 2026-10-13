@@ -24,17 +24,21 @@ export function variablesFaltantes(): VariableRequerida[] {
 /**
  * Las que en la máquina son opcionales y en internet no.
  *
- * Sin `CLAVE_DE_ADMIN` no hay contraseña que comparar, así que gestión queda
- * cerrada para todos —falla del lado seguro, pero falla—. Sin
- * `SECRETO_DE_SESION`, cada instancia de Netlify que arranque en frío puede
- * generar la suya y los clientes se caen al saltar de una a otra.
+ * Sin `CLAVE_DE_ADMIN` no hay con qué firmar las sesiones de gestión, así que
+ * nadie puede entrar —falla del lado seguro, pero falla—, y la tarea diaria
+ * se queda sin su llave. Sin `SECRETO_DE_SESION`, cada instancia de Netlify
+ * que arranque en frío puede generar la suya y los clientes se caen al saltar
+ * de una a otra.
  *
  * Acá no valían de nada como advertencia en una tabla del documento de
  * despliegue: una configuración de seguridad que depende de que alguien se
  * acuerde de completar una fila es la fila que se olvida.
  */
 const REQUERIDAS_EN_INTERNET: VariableRequerida[] = [
-  { nombre: "CLAVE_DE_ADMIN", para: "la contraseña con la que entra el equipo a gestión" },
+  {
+    nombre: "CLAVE_DE_ADMIN",
+    para: "la llave que firma las sesiones de gestión y la tarea diaria",
+  },
   { nombre: "SECRETO_DE_SESION", para: "firmar las galletas, igual en todas las máquinas" },
 ];
 

@@ -9,22 +9,16 @@
 // lo que no es un estado pero va al lado de uno tiene que parecer de la misma
 // familia, no de otra mano.
 
+//
+// Tiene un solo tono, tinta, porque es el único que se usa: los otros que
+// tuvo no los pedía ninguna pantalla. Si un día hace falta otro, se agrega
+// cuando aparezca quién lo use.
+
 import type { ReactNode } from "react";
 
-type Tono = "tinta" | "espera" | "lima" | "hueco";
-
-const TONOS: Record<Tono, string> = {
-  tinta: "bg-tinta text-lienzo",
-  espera: "bg-espera-tenue text-espera",
-  lima: "bg-lima text-tinta",
-  hueco: "bg-hueco text-apagado",
-};
-
-export function Pastilla({ tono = "tinta", children }: { tono?: Tono; children: ReactNode }) {
+export function Pastilla({ children }: { children: ReactNode }) {
   return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider ${TONOS[tono]}`}
-    >
+    <span className="inline-flex shrink-0 items-center rounded-full bg-tinta px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider text-lienzo">
       {children}
     </span>
   );

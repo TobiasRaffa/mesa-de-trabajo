@@ -517,8 +517,8 @@ describe("las puertas", () => {
     //      haber leído del almacén lo que se iba a proteger—. Comprobar
     //      permisos después de usarlos no es comprobarlos.
     // **La puerta misma es la excepción, y es una sola.** Las acciones de
-    // `/gestion/entrar` son las de entrar: mirar un correo, escribir la
-    // contraseña, pedir ayuda, salir. Exigirles sesión sería exigir haber
+    // `/gestion/entrar` son las de entrar: escribir el correo y la contraseña,
+    // pedir un link si te la olvidaste, elegir una nueva con ese link, salir. Exigirles sesión sería exigir haber
     // entrado para poder entrar. Está nombrada acá, con su motivo, en vez de
     // caer por descuido — y abajo se verifica que ahí adentro no haya nada más
     // que la puerta, porque si no sería el lugar donde esconder una acción
@@ -581,8 +581,8 @@ describe("las puertas", () => {
     // La otra mitad de la excepción de arriba. `/gestion/entrar` es la única
     // dirección que abre sin sesión —`proxy.ts` la deja pasar antes de mirar la
     // galleta—, así que una acción puesta ahí queda al alcance de cualquiera
-    // **sin haber entrado**. Mientras sean las tres de entrar, el riesgo es
-    // el que se decidió tener; una cuarta hay que decidirla a propósito.
+    // **sin haber entrado**. Mientras sean las cuatro de entrar, el riesgo es
+    // el que se decidió tener; una quinta hay que decidirla a propósito.
     const fuente = sinImports(leer("src/app/(admin)/gestion/entrar/acciones.ts"));
 
     const exportadas = [
@@ -865,7 +865,6 @@ describe("las puertas", () => {
       "clientePorId",
       "clienteDeCarpeta",
       "esCarpetaDelCliente",
-      "idsDeCarpetasReales",
       // El mapa entero de carpetas a clientes: sin recortar, como todo lo de
       // ese módulo.
       "carpetasConSuCliente",
@@ -934,14 +933,14 @@ describe("las puertas", () => {
 /**
  * Quién hizo cada cosa sale de un solo lugar.
  *
- * Todavía no hay login, así que hoy todo queda firmado «El equipo». Lo que
- * importa es que **pase por `firmaDeAgencia()`**: el día que exista el login se
- * cambia esa función y todo queda firmado con el nombre de quien lo hizo, sin
- * tocar ninguna acción.
+ * Durante mucho tiempo no hubo login y todo quedaba firmado «El equipo». Lo
+ * que importaba —y sigue importando— es que **pase por `firmaDeAgencia()`**:
+ * cuando llegó el login se cambió esa función y todo quedó firmado con el
+ * nombre de quien lo hizo, sin tocar ninguna acción.
  *
- * Una acción que escriba el nombre a mano no se va a enterar de ese día. Y no
- * se nota mirando la pantalla: sigue diciendo «El equipo», que es exactamente
- * lo que decía antes.
+ * Una acción que escriba el nombre a mano no se enteró de ese día ni se va a
+ * enterar del próximo cambio. Y no se nota mirando la pantalla: dice «El
+ * equipo», que es exactamente lo que decía antes.
  */
 describe("las reglas del negocio no se escriben dos veces", () => {
   it("cuántas rondas entran lo dice el dominio y nadie más", () => {

@@ -150,10 +150,6 @@ async function clienteSubiendo(
   return null;
 }
 
-export async function idsDeCarpetasReales(): Promise<Set<string>> {
-  return new Set((await mapaDeCarpetas()).keys());
-}
-
 /**
  * Todas las carpetas de trabajo con el cliente de cada una.
  *

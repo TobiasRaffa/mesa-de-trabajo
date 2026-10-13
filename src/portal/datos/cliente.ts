@@ -262,8 +262,9 @@ export async function portalDelCliente(
     aMirar.map(async (carpeta): Promise<CarpetaDeTrabajo> => {
       const { vista } = await ajustesDe(carpeta.id);
 
-      // Incluye las que ya se mudaron a «Entregas finales»: aprobar no puede
-      // costarle al cliente perder de vista lo que acaba de aprobar.
+      // Incluye las que ya se mudaron a «Entregas finales» —con el botón de la
+      // ventana del trabajo, o al aprobar en las piezas viejas—: pasarla a
+      // finales no puede costarle al cliente perder de vista lo que aprobó.
       const { archivos: todos, agrupadas } = await trabajosDeLaCarpeta(carpeta.id);
 
       // «9304.jpeg» y «9304 V2.jpeg» son una sola pieza en dos vueltas, no

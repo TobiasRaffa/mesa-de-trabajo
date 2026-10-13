@@ -35,8 +35,9 @@ const NADA_DEL_PORTAL = {
 };
 
 // `archivosDe` le pregunta a Drive qué hay en una carpeta. Es verdad sobre
-// Drive y mentira sobre el trabajo: aprobar muda el archivo a «Entregas
-// finales», así que las piezas aprobadas desaparecen de esa respuesta.
+// Drive y mentira sobre el trabajo: la vuelta aprobada se muda a «Entregas
+// finales» con el botón «Pasar a entregas finales» de la ventana del trabajo
+// (en las piezas viejas, al aprobar), y desde ahí desaparece de esa respuesta.
 //
 // Se coló en cinco lugares distintos, de a uno por vez, y cada uno rompía algo
 // diferente. La pregunta correcta es `piezasDeLaCarpeta`, y para que sea
@@ -45,7 +46,7 @@ const NADA_DE_DRIVE_CRUDO = {
   name: "@/lib/google",
   importNames: ["archivosDe", "listarCarpeta"],
   message:
-    "Usá piezasDeLaCarpeta() de @/lib/piezas. archivosDe le pregunta a Drive, y Drive no lista las piezas ya aprobadas: se mudaron a «Entregas finales».",
+    "Usá piezasDeLaCarpeta() de @/lib/piezas. archivosDe le pregunta a Drive, y Drive no lista las piezas que ya pasaron a «Entregas finales».",
 };
 
 // Dónde se guardan las cosas es asunto de un solo lugar. Antes, once módulos

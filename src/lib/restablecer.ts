@@ -21,7 +21,7 @@ export const VIGENCIA_MS = 30 * 60 * 1000;
 /** Cuánto hay que esperar entre un link y el siguiente para la misma persona. */
 export const ENTRE_LINKS_MS = 2 * 60 * 1000;
 
-export type Pedido = {
+type Pedido = {
   personaId: string;
   /** Hasta cuándo sirve el link, en milisegundos desde 1970. */
   vence: number;

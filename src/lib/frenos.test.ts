@@ -49,7 +49,7 @@ vi.mock("@/lib/almacen", () => {
   };
 });
 
-const { anotarError, frenado, olvidarErrores, intentarYFrenar } = await import("@/lib/frenos");
+const { frenado, olvidarErrores, intentarYFrenar } = await import("@/lib/frenos");
 
 const LIMITE = { tope: 3, espera: 60_000 };
 const QUIEN = "puerta:marina@cafe.test";
@@ -61,14 +61,14 @@ beforeEach(() => {
 
 describe("frena después de tantos errores", () => {
   it("con menos que el tope todavía deja", async () => {
-    await anotarError(QUIEN, LIMITE);
-    await anotarError(QUIEN, LIMITE);
+    await intentarYFrenar(QUIEN, LIMITE);
+    await intentarYFrenar(QUIEN, LIMITE);
 
     expect(await frenado(QUIEN, LIMITE)).toBe(false);
   });
 
   it("llegando al tope, frena", async () => {
-    for (let i = 0; i < 3; i++) await anotarError(QUIEN, LIMITE);
+    for (let i = 0; i < 3; i++) await intentarYFrenar(QUIEN, LIMITE);
 
     expect(await frenado(QUIEN, LIMITE)).toBe(true);
   });
@@ -87,7 +87,7 @@ describe("ocho intentos en el mismo instante", () => {
   // simultáneos lean todos el mismo número y guarden todos el mismo número:
   // quedan contados como uno, y el freno no frena.
   it("cuentan ocho, no uno", async () => {
-    await Promise.all(Array.from({ length: 8 }, () => anotarError(QUIEN, LIMITE)));
+    await Promise.all(Array.from({ length: 8 }, () => intentarYFrenar(QUIEN, LIMITE)));
 
     expect(
       (guardado[QUIEN] as { cuantos: number }).cuantos,
@@ -99,7 +99,7 @@ describe("ocho intentos en el mismo instante", () => {
 
 describe("el freno se suelta solo", () => {
   it("cuando pasa la espera", async () => {
-    for (let i = 0; i < 3; i++) await anotarError(QUIEN, LIMITE);
+    for (let i = 0; i < 3; i++) await intentarYFrenar(QUIEN, LIMITE);
     expect(await frenado(QUIEN, LIMITE)).toBe(true);
 
     // Se mueve el reloj en vez de esperar de verdad: una prueba que duerme un
@@ -113,12 +113,12 @@ describe("el freno se suelta solo", () => {
   it("la ventana se corre con cada error", async () => {
     // Si no, alcanzaría con probar tres, esperar el minuto y volver a probar
     // tres, para siempre.
-    await anotarError(QUIEN, LIMITE);
+    await intentarYFrenar(QUIEN, LIMITE);
 
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + LIMITE.espera - 1000);
-    await anotarError(QUIEN, LIMITE);
-    await anotarError(QUIEN, LIMITE);
+    await intentarYFrenar(QUIEN, LIMITE);
+    await intentarYFrenar(QUIEN, LIMITE);
 
     expect(await frenado(QUIEN, LIMITE)).toBe(true);
   });
@@ -126,7 +126,7 @@ describe("el freno se suelta solo", () => {
 
 describe("entrar bien lo borra", () => {
   it("la cuenta desaparece", async () => {
-    for (let i = 0; i < 3; i++) await anotarError(QUIEN, LIMITE);
+    for (let i = 0; i < 3; i++) await intentarYFrenar(QUIEN, LIMITE);
     await olvidarErrores(QUIEN);
 
     expect(await frenado(QUIEN, LIMITE)).toBe(false);
@@ -138,26 +138,26 @@ describe("no se junta basura para siempre", () => {
   it("las cuentas vencidas se van solas", async () => {
     // Sin esto quedaría guardada para siempre la lista de todos los correos
     // que alguien probó alguna vez, y no hay ninguna razón para conservarla.
-    await anotarError("puerta:viejo@prueba.test", LIMITE);
+    await intentarYFrenar("puerta:viejo@prueba.test", LIMITE);
 
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + LIMITE.espera + 1000);
     // Se barre una de cada tantas veces: acá se fuerza la vez que barre.
     const azar = vi.spyOn(Math, "random").mockReturnValue(0);
-    await anotarError("puerta:nuevo@prueba.test", LIMITE);
+    await intentarYFrenar("puerta:nuevo@prueba.test", LIMITE);
     azar.mockRestore();
 
     expect(Object.keys(guardado)).toEqual(["puerta:nuevo@prueba.test"]);
   });
 
   it("una clave larguísima se guarda con largo acotado", async () => {
-    await anotarError(`puerta:${"x".repeat(5000)}@prueba.test`, LIMITE);
+    await intentarYFrenar(`puerta:${"x".repeat(5000)}@prueba.test`, LIMITE);
     for (const clave of Object.keys(guardado)) expect(clave.length).toBeLessThanOrEqual(100);
   });
 
   it("no se lleva puesta una que todavía corre", async () => {
-    await anotarError("puerta:uno@prueba.test", LIMITE);
-    await anotarError("puerta:dos@prueba.test", LIMITE);
+    await intentarYFrenar("puerta:uno@prueba.test", LIMITE);
+    await intentarYFrenar("puerta:dos@prueba.test", LIMITE);
 
     expect(Object.keys(guardado).sort()).toEqual([
       "puerta:dos@prueba.test",
@@ -168,7 +168,7 @@ describe("no se junta basura para siempre", () => {
 
 describe("cada uno tiene su cuenta", () => {
   it("probar contra una no traba a las demás", async () => {
-    for (let i = 0; i < 3; i++) await anotarError(QUIEN, LIMITE);
+    for (let i = 0; i < 3; i++) await intentarYFrenar(QUIEN, LIMITE);
 
     expect(await frenado("puerta:otra@prueba.test", LIMITE)).toBe(false);
   });
@@ -176,7 +176,7 @@ describe("cada uno tiene su cuenta", () => {
 
 describe("intentarYFrenar cuenta y frena en un solo paso", () => {
   it("una ráfaga concurrente no supera el tope", async () => {
-    // Diez intentos a la vez sobre un tope de tres. Con `frenado` + `anotarError`
+    // Diez intentos a la vez sobre un tope de tres. Con `frenado` y un conteo
     // por separado, los diez leían la cuenta en cero y pasaban todos. Con la
     // suma y la comprobación juntas, solo los primeros tres no frenan.
     const frenos = await Promise.all(

@@ -6,11 +6,11 @@
 // cuelga de `/gestion` pasa por `proxy.ts`, que exige la galleta que se firma
 // acá. Una pantalla nueva nace protegida sin que nadie tenga que acordarse.
 //
-// **Se entra en dos pasos, y el segundo depende de quién sos.** Primero el
-// correo; después, o la contraseña que ya tenés, o —si es tu primera vez— la
-// que vas a elegir ahora. Un solo campo de contraseña para las dos cosas
-// parecía más simple y era peor: la primera vez, un dedo de más quedaba
-// guardado para siempre como tu contraseña sin que nada lo repitiera.
+// **Se entra en una sola pantalla, con el correo y la contraseña juntos.** Si
+// resulta ser tu primera vez, la misma pantalla se abre para que elijas la tuya
+// con el código de alta, y la pide dos veces: un solo campo parecía más simple
+// y era peor, porque un dedo de más quedaba guardado para siempre como tu
+// contraseña sin que nada lo repitiera.
 //
 // **El alta la hace otra persona y no incluye contraseña.** Quien administra
 // carga un correo y un rol; la contraseña la elegís vos acá la primera vez, y
@@ -32,17 +32,13 @@ import { notFound, redirect } from "next/navigation";
 import {
   DURACION_DE_SESION,
   GALLETA_DE_GESTION,
-  hayContrasena,
+  hayLlaveDeSesion,
   personaDeLaGalleta,
   valorDeSesion,
 } from "@/lib/contrasena";
 import { anotarSalida } from "@/lib/salidas";
-import {
-  claveCorrecta,
-  LARGO_MINIMO_DE_CLAVE,
-  ponerClave,
-  tieneClave,
-} from "@/lib/claves";
+import { claveCorrecta, ponerClave, tieneClave } from "@/lib/claves";
+import { LARGO_MINIMO_DE_CLAVE } from "@/dominio/claves";
 import {
   borrarCodigoDeAlta,
   cambiarPersona,
@@ -73,10 +69,6 @@ import {
 } from "@/lib/restablecer";
 import { after } from "next/server";
 
-export type Rechazo = { ok: false; motivo: string };
-
-const DURACION = DURACION_DE_SESION;
-
 /**
  * **El freno de los intentos.** Sin esto, probar contraseñas contra esta
  * pantalla es gratis y automatizable.
@@ -99,15 +91,29 @@ const LIMITE: Limite = { tope: 8, espera: 60 * 1000 };
  */
 const LIMITE_POR_HORA: Limite = { tope: 30, espera: 60 * 60 * 1000 };
 
-async function estaFrenado(quien: string): Promise<boolean> {
-  return (await frenado(quien, LIMITE)) || (await frenado(`hora:${quien}`, LIMITE_POR_HORA));
+/**
+ * Si esa cuenta está frenada, con qué mensaje; `null` si puede seguir.
+ *
+ * **El de la hora se mira primero**: si se pasaron los dos, decir «probá en un
+ * minuto» sería mentir, porque al minuto sigue frenada.
+ */
+async function estaFrenado(quien: string): Promise<string | null> {
+  if (await frenado(`hora:${quien}`, LIMITE_POR_HORA)) return DEMASIADOS_POR_AHORA;
+  if (await frenado(quien, LIMITE)) return DEMASIADOS;
+  return null;
 }
 
-/** Cuenta el intento en los dos frenos y dice si alguno ya se pasó. */
-async function contarIntento(quien: string): Promise<boolean> {
+/**
+ * Cuenta el intento en los dos frenos y, si alguno ya se pasó, con qué mensaje.
+ *
+ * Los dos se cuentan siempre, aunque el primero ya frene: si no, el de la hora
+ * dejaría de sumar justo mientras alguien insiste.
+ */
+async function contarIntento(quien: string): Promise<string | null> {
   const porMinuto = await intentarYFrenar(quien, LIMITE);
   const porHora = await intentarYFrenar(`hora:${quien}`, LIMITE_POR_HORA);
-  return porMinuto || porHora;
+  if (porHora) return DEMASIADOS_POR_AHORA;
+  return porMinuto ? DEMASIADOS : null;
 }
 
 async function olvidarIntentos(quien: string): Promise<void> {
@@ -127,7 +133,33 @@ const NO_ES = "El correo o la contraseña son incorrectos.";
  */
 const SIN_FIRMA =
   "El servidor no está configurado para abrir sesiones: falta CLAVE_DE_ADMIN.";
+/** Para el freno por minuto, que es lo que dice. */
 const DEMASIADOS = "Demasiados intentos. Probá en un minuto.";
+/**
+ * Para los frenos de una hora —por cuenta y por conexión—. Decirles «en un
+ * minuto» mandaba a reintentar a quien iba a seguir frenada casi una hora.
+ */
+const DEMASIADOS_POR_AHORA = "Demasiados intentos. Probá de nuevo más tarde.";
+
+/**
+ * Lo que contesta un link de restablecer que no lleva a nada. `Entrar.tsx`
+ * reconoce el mensaje por cómo empieza para ofrecer pedir otro.
+ */
+const LINK_QUE_NO_SIRVE = "Este link ya no sirve: venció o ya se usó. Pedí uno nuevo.";
+
+/**
+ * Qué tiene de malo una contraseña nueva, o `null` si sirve.
+ *
+ * Es la misma regla al elegirla por primera vez y al elegir otra desde el
+ * link, y en el mismo orden: primero el largo, después que las dos coincidan.
+ */
+function problemaConLaNueva(clave: string, repetida: string): string | null {
+  if (clave.length < LARGO_MINIMO_DE_CLAVE) {
+    return `La contraseña tiene que tener al menos ${LARGO_MINIMO_DE_CLAVE} caracteres.`;
+  }
+  if (clave !== repetida) return "Las dos contraseñas no son iguales.";
+  return null;
+}
 
 const leerCorreo = (formulario: FormData) =>
   String(formulario.get("correo") ?? "")
@@ -145,11 +177,12 @@ const LARGO_MAXIMO_DE_CLAVE = 256;
  */
 const LIMITE_POR_CONEXION: Limite = { tope: 60, espera: 60 * 60 * 1000 };
 
-async function conexionFrenada(): Promise<boolean> {
+/** Cuenta el pedido contra la conexión, y si ya se pasó, con qué mensaje. */
+async function conexionFrenada(): Promise<string | null> {
   const h = await headers();
   const ip = h.get("x-nf-client-connection-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (!ip) return false;
-  return intentarYFrenar(`ip:${ip}`, LIMITE_POR_CONEXION);
+  if (!ip) return null;
+  return (await intentarYFrenar(`ip:${ip}`, LIMITE_POR_CONEXION)) ? DEMASIADOS_POR_AHORA : null;
 }
 
 /** Un link de restablecer cada tanto por persona, y pocos en total por hora. */
@@ -164,7 +197,7 @@ async function abrir(personaId: string): Promise<void> {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: DURACION,
+    maxAge: DURACION_DE_SESION,
     secure: process.env.NODE_ENV === "production",
   });
 }
@@ -194,7 +227,7 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   const nombre = String(formulario.get("nombre") ?? "").trim();
   const volver = String(formulario.get("volver") ?? "");
 
-  if (!hayContrasena()) return { ok: false as const, motivo: SIN_FIRMA };
+  if (!hayLlaveDeSesion()) return { ok: false as const, motivo: SIN_FIRMA };
 
   // **Lo que no puede ser un correo de nadie no se cuenta.** Cada valor nuevo
   // abre una cuenta en la base; un correo inválido o una contraseña gigante no
@@ -202,18 +235,19 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   if (!correoValido(correo) || clave.length > LARGO_MAXIMO_DE_CLAVE) {
     return { ok: false as const, motivo: NO_ES };
   }
-  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
+  const porConexion = await conexionFrenada();
+  if (porConexion) return { ok: false as const, motivo: porConexion };
 
   const quien = paraQuien(correo);
-  if (await estaFrenado(quien)) return { ok: false as const, motivo: DEMASIADOS };
+  const frenada = await estaFrenado(quien);
+  if (frenada) return { ok: false as const, motivo: frenada };
 
   const persona = correo ? await personaPorCorreo(correo) : null;
 
-  // **La primera vez, la contraseña la elige quien entra.** Va antes que el
-  // arranque a propósito: la primera persona del equipo también entra por
-  // acá, y durante un tiempo no pudo —el arranque le pedía la llave del
-  // equipo en el campo donde escribía su contraseña nueva, y el arranque no
-  // se cerraba nunca—.
+  // **La primera vez, la contraseña la elige quien entra**, con el código de
+  // alta que le pasó quien la cargó. La primera persona admin también entra
+  // por acá: se carga en la base con su código, y no hay ninguna llave maestra
+  // que la reemplace.
   //
   // Se pide dos veces porque acá no hay con qué compararla: lo que se escriba
   // queda guardado, y un dedo de más dejaría afuera a la única persona que
@@ -241,8 +275,9 @@ export async function entrar(_previo: unknown, formulario: FormData) {
     // Desde acá es un intento de verdad: se cuenta y se frena en un solo paso,
     // así una ráfaga de pedidos a la vez no se cuela toda entre el chequeo de
     // arriba y el conteo. Ya contado, los errores de abajo no vuelven a sumar.
-    if (await contarIntento(quien)) {
-      return { ok: false as const, primeraVez: true as const, motivo: DEMASIADOS };
+    const demasiados = await contarIntento(quien);
+    if (demasiados) {
+      return { ok: false as const, primeraVez: true as const, motivo: demasiados };
     }
     if (!(await codigoDeAltaCorrecto(persona.id, codigo))) {
       return {
@@ -254,19 +289,9 @@ export async function entrar(_previo: unknown, formulario: FormData) {
             "que te lo genere en Admin y te lo pase.",
       };
     }
-    if (clave.length < LARGO_MINIMO_DE_CLAVE) {
-      return {
-        ok: false as const,
-        primeraVez: true as const,
-        motivo: `La contraseña tiene que tener al menos ${LARGO_MINIMO_DE_CLAVE} caracteres.`,
-      };
-    }
-    if (clave !== repetida) {
-      return {
-        ok: false as const,
-        primeraVez: true as const,
-        motivo: "Las dos contraseñas no son iguales.",
-      };
+    const problema = problemaConLaNueva(clave, repetida);
+    if (problema) {
+      return { ok: false as const, primeraVez: true as const, motivo: problema };
     }
 
     await ponerClave(persona.id, clave);
@@ -298,13 +323,10 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   // ya hace `claveCorrecta` cuando la persona existe pero no tiene clave.
   // Se cuenta y se frena en un solo paso, antes de validar: solo `tope` intentos
   // por ventana llegan a comparar la contraseña, aunque lleguen todos juntos.
-  if (await contarIntento(quien)) {
-    return { ok: false as const, motivo: DEMASIADOS };
-  }
+  const demasiados = await contarIntento(quien);
+  if (demasiados) return { ok: false as const, motivo: demasiados };
 
-  const correcta = persona
-    ? await claveCorrecta(persona.id, clave)
-    : await claveCorrecta("", clave);
+  const correcta = await claveCorrecta(persona?.id ?? "", clave);
   // `|| !persona` es redundante en tiempo de ejecución —sin persona, `correcta`
   // ya es falso— pero le dice al compilador que más abajo `persona` no es nula.
   if (!correcta || !persona) {
@@ -320,9 +342,10 @@ export async function entrar(_previo: unknown, formulario: FormData) {
 /**
  * «Olvidé mi contraseña».
  *
- * Deja el pedido anotado para que quien administra lo vea en Admin y le
- * reinicie la contraseña. No manda nada por correo ni abre ninguna puerta: lo
- * único que hace es avisar.
+ * A quien ya tiene contraseña le manda por Gmail un link de un solo uso para
+ * elegir otra (ver `restablecer`, abajo), y además deja el pedido anotado en
+ * Admin: si el correo no llega, quien administra igual ve que alguien no puede
+ * entrar y le puede reiniciar la contraseña.
  *
  * **Contesta lo mismo exista o no el correo.** Si contestara «ese correo no
  * está», esta pantalla se volvería la forma cómoda de averiguar quiénes
@@ -333,7 +356,8 @@ export async function olvide(_previo: unknown, formulario: FormData) {
   const correo = leerCorreo(formulario);
   if (!correo) return { ok: false as const, motivo: "Escribí tu correo." };
   if (!correoValido(correo)) return { ok: true as const, motivo: AVISO_DE_OLVIDE };
-  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
+  const porConexion = await conexionFrenada();
+  if (porConexion) return { ok: false as const, motivo: porConexion };
 
   // Se cuenta el pedido y se frena en un solo paso. Cuenta siempre —exista o no
   // el correo— porque si no, esto sería una forma de probar correos sin gastar
@@ -419,13 +443,13 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
   const clave = String(formulario.get("clave") ?? "");
   const repetida = String(formulario.get("repetida") ?? "");
 
-  if (!hayContrasena()) return { ok: false as const, motivo: SIN_FIRMA };
+  if (!hayLlaveDeSesion()) return { ok: false as const, motivo: SIN_FIRMA };
 
   // **Un token sin la forma de los nuestros no se mira ni se cuenta**: cada
   // valor inventado abriría una cuenta en la base. Los de verdad son 32 bytes
   // en base64url, siempre 43 caracteres.
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-    return { ok: false as const, motivo: "Este link ya no sirve: venció o ya se usó. Pedí uno nuevo." };
+    return { ok: false as const, motivo: LINK_QUE_NO_SIRVE };
   }
   if (clave.length > LARGO_MAXIMO_DE_CLAVE) {
     return { ok: false as const, motivo: "Esa contraseña es demasiado larga." };
@@ -433,29 +457,18 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 
   // **Cada intento cuenta, tenga o no un link válido**, por conexión y por
   // link: probar tokens al azar no sale gratis.
-  if (await conexionFrenada()) return { ok: false as const, motivo: DEMASIADOS };
+  const porConexion = await conexionFrenada();
+  if (porConexion) return { ok: false as const, motivo: porConexion };
   const quien = `restablecer:${token.slice(0, 16)}`;
   if (await intentarYFrenar(quien, LIMITE)) {
     return { ok: false as const, motivo: DEMASIADOS };
   }
 
   const personaId = await personaDelLink(token);
-  if (!personaId) {
-    return {
-      ok: false as const,
-      motivo: "Este link ya no sirve: venció o ya se usó. Pedí uno nuevo.",
-    };
-  }
+  if (!personaId) return { ok: false as const, motivo: LINK_QUE_NO_SIRVE };
 
-  if (clave.length < LARGO_MINIMO_DE_CLAVE) {
-    return {
-      ok: false as const,
-      motivo: `La contraseña tiene que tener al menos ${LARGO_MINIMO_DE_CLAVE} caracteres.`,
-    };
-  }
-  if (clave !== repetida) {
-    return { ok: false as const, motivo: "Las dos contraseñas no son iguales." };
-  }
+  const problema = problemaConLaNueva(clave, repetida);
+  if (problema) return { ok: false as const, motivo: problema };
 
   // Que la persona siga en el equipo: un link de alguien dado de baja no abre.
   if (!(await personaPorId(personaId))) {

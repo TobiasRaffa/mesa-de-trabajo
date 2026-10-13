@@ -72,7 +72,7 @@ export function BarraLateral({
   secciones,
   sinLeer = 0,
 }: {
-  /** Quién entró. `null` con la llave del equipo, que no es de nadie. */
+  /** Quién entró. `null` cuando todavía no entró nadie, como en la puerta. */
   quien: string | null;
   /** Qué partes le tocan. Lo que no está acá no se dibuja. */
   secciones: readonly Seccion[];
