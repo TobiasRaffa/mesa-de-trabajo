@@ -52,10 +52,17 @@ vi.mock("@/lib/plazos", async (original) => ({
   ...(await original<typeof import("@/lib/plazos")>()),
   plazoDe: vi.fn(async (id: string) => PLAZOS[id]),
   plazosDe: vi.fn(async () => ({})),
+  // El portal los lee todos de una vez y pregunta abajo.
+  todosLosPlazos: vi.fn(async () => ({ ...PLAZOS })),
 }));
 vi.mock("@/lib/ajustes", async (original) => ({
   ...(await original<typeof import("@/lib/ajustes")>()),
   ajustesDe: vi.fn(async () => ({ visible: true, vista: "lista" as const })),
+  // El portal lee los ajustes una sola vez y pregunta carpeta por carpeta.
+  lectorDeAjustes: vi.fn(async () => (id: string) => ({
+    visible: !ESCONDIDOS.has(id),
+    vista: "lista" as const,
+  })),
   escondidosEntre: vi.fn(async (ids: string[]) => new Set(ids.filter((i) => ESCONDIDOS.has(i)))),
   // El doble filtra lo mismo que el de verdad: lo escondido **y** «Facturas».
   // La primera versión solo miraba lo escondido, y con eso la prueba de que

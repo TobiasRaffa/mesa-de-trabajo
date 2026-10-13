@@ -15,11 +15,11 @@ import { cookies } from "next/headers";
 import { abrirArchivo } from "@/lib/google";
 import { cabeceraDeDescarga } from "@/lib/descargas";
 import {
-  archivoAutorizado,
-  pasaPorFacturas,
+  archivoAutorizadoConSeccion,
   quienPideEn,
   type Puerta,
 } from "@/lib/permisos";
+import { enUnPedido } from "@/lib/porPedido";
 
 const sinDetalle = (mensaje: string, codigo: number) =>
   new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
@@ -58,7 +58,12 @@ const PARA_TRABAJO: readonly ["clientes", "tablero"] = ["clientes", "tablero"];
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/archivo/[fileId]">) {
   const { fileId } = await ctx.params;
+  // Con su propia memoria: quién pide y lo escondido se leen una vez para
+  // todo el pedido (ver `enUnPedido`).
+  return enUnPedido(() => servir(req, fileId));
+}
 
+async function servir(req: NextRequest, fileId: string): Promise<Response> {
   // **Quién pregunta, antes que qué pide.** Sin haber entrado por alguna
   // puerta —la del cliente o la de la agencia— no se sirve un solo byte. Y lo
   // que se sirve depende de quién sea: el cliente ve lo suyo y nada más; la
@@ -69,14 +74,18 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/archivo/[fil
 
   // Si el archivo no cuelga de su carpeta, se responde igual que si no
   // existiera: no confirmamos ni desmentimos que exista.
-  const archivo = await archivoAutorizado(fileId, quien);
-  if (!archivo) return sinDetalle("No encontrado", 404);
+  //
+  // Autorizar y saber si es una factura salen de **la misma** subida por
+  // Drive: antes eran dos, una detrás de la otra.
+  const autorizado = await archivoAutorizadoConSeccion(fileId, quien);
+  if (!autorizado) return sinDetalle("No encontrado", 404);
+  const { archivo, deFacturas } = autorizado;
 
   // Y del lado de la agencia, además, que la sección sea la del archivo. Al
-  // cliente no le toca esta pregunta: «Facturas» ya le corta el camino en
-  // `archivoAutorizado`, así que lo que llega hasta acá es trabajo suyo.
+  // cliente no le toca esta pregunta: «Facturas» ya le corta el camino en la
+  // autorización, así que lo que llega hasta acá es trabajo suyo.
   if (quien.tipo === "agencia") {
-    const suyas = (await pasaPorFacturas(fileId)) ? PARA_FACTURAS : PARA_TRABAJO;
+    const suyas = deFacturas ? PARA_FACTURAS : PARA_TRABAJO;
     if (!suyas.some((s) => quien.secciones.includes(s))) {
       return sinDetalle("No encontrado", 404);
     }

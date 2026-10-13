@@ -4,9 +4,10 @@
 // copiar debajo. Usa **el mismo árbol** a propósito: dos formas distintas de
 // configurar lo mismo terminan divergiendo, y la que se usa menos queda vieja.
 
+import { Suspense } from "react";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
-import { panelDeClientes } from "@/admin/datos/carpetas";
-import { contenidoDe, heredadoDelCliente } from "@/admin/datos/arbol";
+import { panelDeUnCliente } from "@/admin/datos/carpetas";
+import { contenidoDe, heredadoDelCliente, type Contenido } from "@/admin/datos/arbol";
 import { ArbolDeClientes } from "@/admin/ArbolDeClientes";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
 import { MensajesListos } from "@/admin/MensajesListos";
@@ -24,18 +25,24 @@ export default async function UnCliente({
   const { clienteId } = await params;
 
   let cliente;
-  let carpetas;
+  let contenido: Contenido;
   let equipo;
-  let numeros: Estadisticas | null = null;
+  let numeros: Promise<Estadisticas | null>;
   try {
-    const todos = await panelDeClientes();
-    cliente = todos.find((c) => c.id === clienteId);
+    // **Ese cliente y nada más.** Se pedía el panel entero —todos los
+    // clientes, con las subcarpetas de cada uno en Drive— para quedarse con
+    // uno. El cliente es lo que autoriza todo lo demás, así que va primero.
+    cliente = await panelDeUnCliente(clienteId);
     if (!cliente) throw new Error("No encontre ese cliente.");
-    [carpetas, equipo, numeros] = await Promise.all([
-      contenidoDe(clienteId, await heredadoDelCliente(clienteId)).then((c) => c.carpetas),
+    // Los números salen ya, a la vez que lo demás, pero no se los espera: se
+    // dibujan aparte cuando llegan. No pueden tirar abajo la pantalla: sin
+    // ellos, se muestra igual.
+    numeros = estadisticasDe(clienteId).catch(() => null);
+    [contenido, equipo] = await Promise.all([
+      // Lo heredado del cliente sale a la vez que lo de adentro, en vez de
+      // esperarlo para recién empezar: solo hace falta al armar los renglones.
+      contenidoDe(clienteId, heredadoDelCliente(clienteId)),
       elEquipo(),
-      // Los números no pueden tirar abajo la pantalla: sin ellos, se muestra igual.
-      estadisticasDe(clienteId).catch(() => null),
     ]);
   } catch (error) {
     return <ErrorDeDrive error={error} titulo="El cliente" />;
@@ -43,7 +50,7 @@ export default async function UnCliente({
 
   // La primera carpeta de trabajo visible: es de la que se suele hablar, y la
   // que se nombra en los mensajes listos.
-  const principal = carpetas.find((c) => !c.reservada && c.visible);
+  const principal = contenido.carpetas.find((c) => !c.reservada && c.visible);
 
   return (
     <main className={PANTALLA}>
@@ -84,13 +91,26 @@ export default async function UnCliente({
           </>
         }
       />
-      {numeros && <Numeros de={numeros} />}
+      {/* **Los números llegan solos.** Recorren todas las carpetas del cliente
+          y son lo más lento de la pantalla, y la pantalla entera los esperaba
+          para dibujarse. Ahora se dibuja lo demás y esto aparece después, en
+          su lugar. */}
+      <Suspense fallback={null}>
+        <NumerosDe numeros={numeros} />
+      </Suspense>
 
       {/* Abierto de entrada: esta pantalla es de un cliente solo, y llegar
           acá y tener que abrirlo otra vez —debajo de su nombre, que ya está
           en el encabezado— es un toque para pedir lo que se vino a ver. */}
       <div className="mt-6">
-        <ArbolDeClientes clientes={[cliente]} equipo={equipo} abiertoDeEntrada />
+        {/* Con lo de adentro ya leído: la pantalla lo necesitó para dibujarse, y
+            el árbol abierto de entrada lo volvía a pedir apenas llegaba. */}
+        <ArbolDeClientes
+          clientes={[cliente]}
+          equipo={equipo}
+          abiertoDeEntrada
+          contenidoDeEntrada={{ [cliente.id]: contenido }}
+        />
       </div>
 
       <MensajesListos
@@ -111,6 +131,12 @@ export default async function UnCliente({
       />
     </main>
   );
+}
+
+/** Los números de la cuenta, cuando llegan. */
+async function NumerosDe({ numeros }: { numeros: Promise<Estadisticas | null> }) {
+  const de = await numeros;
+  return de ? <Numeros de={de} /> : null;
 }
 
 /**

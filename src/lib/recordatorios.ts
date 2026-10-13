@@ -97,6 +97,14 @@ export async function recordarSiHaceFalta(
   try {
     const id = clave(pieza, clase);
 
+    // **Si ya salió, no se escribe nada.** Se pedía el lugar con `cambiar`
+    // también cuando ya estaba tomado, que es casi siempre: el tablero se
+    // abre muchas veces por día y cada vez pasaba por acá con cada pieza
+    // vencida, y en Supabase cada `cambiar` es leer **y** escribir. Mirar
+    // primero es solo leer. No cambia quién gana: si dos lo ven libre a la
+    // vez, decide el `cambiar` de abajo, igual que antes.
+    if ((await almacen.uno(id)) !== undefined) return null;
+
     // **El lugar se pide con `cambiar`, que es la única primitiva atómica.**
     // Era `uno()` y después `guardar()`: dos personas abriendo el tablero a la
     // misma hora leían las dos «no está», escribían las dos, y al cliente le

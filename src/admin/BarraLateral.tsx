@@ -70,20 +70,25 @@ const ICONO_DE: Record<Seccion, (p: { className?: string }) => React.ReactNode> 
 export function BarraLateral({
   quien,
   secciones,
-  sinLeer = 0,
+  contador,
 }: {
   /** Quién entró. `null` cuando todavía no entró nadie, como en la puerta. */
   quien: string | null;
   /** Qué partes le tocan. Lo que no está acá no se dibuja. */
   secciones: readonly Seccion[];
   /**
-   * Cuántas notificaciones sin leer tiene quien mira.
+   * Cuántas notificaciones sin leer tiene quien mira, ya dibujado.
    *
    * **Vivía solo en el tablero**, adentro de la campana: desde Clientes, desde
    * Conversaciones o desde la ficha de un cliente no había una sola señal de
    * que hubiera llegado algo, y enterarse costaba ir al tablero a propósito.
+   *
+   * **Llega armado y no como número**, porque lo arma el servidor aparte y
+   * llega cuando llega: contarlo lee la bandeja entera, y la barra —y con ella
+   * la pantalla— esperaba a esa cuenta para dibujarse. Ahora la barra sale sin
+   * número y el número aparece después, en su lugar.
    */
-  sinLeer?: number;
+  contador?: React.ReactNode;
 }) {
   const ruta = usePathname();
 
@@ -131,13 +136,13 @@ export function BarraLateral({
           cuales={[...arriba, ...abajo]}
           actual={actual}
           etiqueta="Secciones"
-          sinLeer={sinLeer}
+          contador={contador}
         />
       </div>
 
       <div className="hidden lg:block">
         {arriba.length > 0 && (
-          <Secciones cuales={arriba} actual={actual} etiqueta="Secciones" sinLeer={sinLeer} />
+          <Secciones cuales={arriba} actual={actual} etiqueta="Secciones" contador={contador} />
         )}
       </div>
 
@@ -183,7 +188,7 @@ function Secciones({
   cuales,
   actual,
   etiqueta,
-  sinLeer = 0,
+  contador,
 }: {
   cuales: readonly Seccion[];
   /**
@@ -195,7 +200,7 @@ function Secciones({
    */
   actual: Seccion | null;
   etiqueta: string;
-  sinLeer?: number;
+  contador?: React.ReactNode;
 }) {
   return (
     <nav aria-label={etiqueta}>
@@ -225,11 +230,7 @@ function Secciones({
             >
               <Icono className="mr-2 lg:mr-3" />
               {NOMBRE_DE_SECCION[seccion]}
-              {seccion === "notificaciones" && sinLeer > 0 && (
-                <span className="cifras ml-2 rounded-full bg-lima px-1.5 text-micro font-extrabold leading-5 text-tinta">
-                  {sinLeer}
-                </span>
-              )}
+              {seccion === "notificaciones" && contador}
               <Yendo />
             </Link>
           </li>

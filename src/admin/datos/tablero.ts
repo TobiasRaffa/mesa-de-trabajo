@@ -10,18 +10,18 @@
 //
 // Todo sale de datos que ya existen: no hay un estado nuevo que mantener.
 
-import { ajustesDe, esCarpetaReservada } from "@/lib/ajustes";
+import { esCarpetaReservada, lectorDeAjustes, type AjustesDeCarpeta } from "@/lib/ajustes";
 import { misClientes } from "@/admin/datos/clientes";
 import { sinLeerPorCliente } from "@/lib/conversaciones";
-import { personaPorId } from "@/lib/equipo";
-import { responsableDe, responsableQueCorre } from "@/lib/responsables";
+import { nombresDelEquipo } from "@/lib/equipo";
+import { responsableQueCorre, todosLosResponsables } from "@/lib/responsables";
 import { subcarpetasDe } from "@/lib/google";
 import { aprobadasQueSeFueron, estadosDe } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { calcularVencimiento, medianocheDeHoy } from "@/lib/fechas";
 import { recordarSiHaceFalta } from "@/lib/recordatorios";
 import { enPalabrasLoRevisado } from "@/dominio/historia";
-import { plazoDe, plazosDe, plazoQueCorre } from "@/lib/plazos";
+import { plazosDe, plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { conSusArchivos } from "@/lib/versiones";
 import {
   diasConNosotros,
@@ -200,13 +200,52 @@ export type Tablero = {
   carpetas: CarpetaEnElTablero[];
 };
 
-export async function elTablero(): Promise<Tablero> {
-  const clientes = await misClientes();
+/**
+ * Lo que el tablero pregunta **de cada carpeta**, leído una sola vez arriba.
+ *
+ * El plazo, el responsable y los ajustes de cada carpeta, y el nombre de quien
+ * la lleva, se pedían uno por uno adentro de cada rama: cuatro documentos por
+ * carpeta, en cada nivel, en la pantalla más pesada del día. Son colecciones
+ * chicas que se leen enteras una vez y se consultan abajo.
+ *
+ * **Solo lo de las carpetas y los clientes.** Lo de cada pieza —su plazo
+ * propio— se sigue preguntando después de `estadosDe`, que es quien muda lo
+ * guardado cuando una pieza cambia de nombre: leído acá arriba, el plazo de una
+ * pieza recién mudada se vería perdido. Las carpetas no se mudan.
+ */
+type Lecturas = {
+  plazos: Record<string, number>;
+  responsables: Record<string, string | null>;
+  ajustes: (id: string) => AjustesDeCarpeta;
+  nombres: Map<string, string>;
+};
 
-  const sinLeer = await sinLeerPorCliente("agencia");
+async function leerUnaVez(): Promise<Lecturas> {
+  const [plazos, responsables, ajustes, nombres] = await Promise.all([
+    todosLosPlazos(),
+    todosLosResponsables(),
+    lectorDeAjustes(),
+    nombresDelEquipo(),
+  ]);
+  return { plazos, responsables, ajustes, nombres };
+}
+
+/** Lo puesto a mano en ese nivel: `null` es «nadie», la ausencia es «hereda». */
+const responsableEn = (l: Lecturas, id: string): string | null | undefined =>
+  id in l.responsables ? l.responsables[id] : undefined;
+
+export async function elTablero(): Promise<Tablero> {
+  // Las tres a la vez: ninguna necesita a las otras.
+  const [clientes, sinLeer, lecturas] = await Promise.all([
+    misClientes(),
+    sinLeerPorCliente("agencia"),
+    leerUnaVez(),
+  ]);
 
   const porCliente = await Promise.all(
-    clientes.map((cliente) => carpetasDelCliente(cliente, sinLeer[cliente.id] ?? 0))
+    clientes.map((cliente) =>
+      carpetasDelCliente(cliente, sinLeer[cliente.id] ?? 0, lecturas)
+    )
   );
 
   return {
@@ -238,13 +277,12 @@ export async function elTablero(): Promise<Tablero> {
 /** Las carpetas de un cliente en el tablero, con lo que cuelga de cada una. */
 async function carpetasDelCliente(
   cliente: { id: string; nombre: string },
-  sinLeer: number
+  sinLeer: number,
+  lecturas: Lecturas
 ): Promise<CarpetaEnElTablero[]> {
-  const [carpetas, diasDelCliente, deQuienEsElCliente] = await Promise.all([
-    subcarpetasDe(cliente.id),
-    plazoDe(cliente.id),
-    responsableDe(cliente.id),
-  ]);
+  const carpetas = await subcarpetasDe(cliente.id);
+  const diasDelCliente = lecturas.plazos[cliente.id];
+  const deQuienEsElCliente = responsableEn(lecturas, cliente.id);
 
   return Promise.all(
     carpetas
@@ -255,7 +293,8 @@ async function carpetasDelCliente(
           carpeta,
           { dias: diasDelCliente, responsable: deQuienEsElCliente },
           sinLeer,
-          0
+          0,
+          lecturas
         )
       )
   );
@@ -277,7 +316,7 @@ async function carpetasDelCliente(
  * lleva cada cosa.
  */
 export async function revisarPlazosDe(cliente: { id: string; nombre: string }): Promise<void> {
-  await carpetasDelCliente(cliente, 0);
+  await carpetasDelCliente(cliente, 0, await leerUnaVez());
 }
 
 /**
@@ -309,41 +348,64 @@ async function ramaDelTablero(
   carpeta: { id: string; name: string },
   heredado: { dias: number | undefined; responsable: string | null | undefined },
   sinLeer: number,
-  hondura: number
+  hondura: number,
+  lecturas: Lecturas
 ): Promise<CarpetaEnElTablero> {
-  const [{ archivos, agrupadas, pendientes }, diasDeLaCarpeta, deQuienEsLaCarpeta, ajustes, adentro] =
-    await Promise.all([
-      trabajosDeLaCarpeta(carpeta.id),
-      plazoDe(carpeta.id),
-      responsableDe(carpeta.id),
-      ajustesDe(carpeta.id),
-      subcarpetasDe(carpeta.id).catch(() => []),
-    ]);
+  // Las piezas y las carpetas de adentro salen del mismo listado de Drive
+  // (`subcarpetasDe` filtra el de `listarCarpeta`): pedidas a la vez, es un
+  // solo viaje. Lo de la carpeta misma ya está leído, arriba.
+  const [{ archivos, agrupadas, pendientes }, adentro] = await Promise.all([
+    trabajosDeLaCarpeta(carpeta.id),
+    subcarpetasDe(carpeta.id).catch(() => []),
+  ]);
+  const diasDeLaCarpeta = lecturas.plazos[carpeta.id];
+  const deQuienEsLaCarpeta = responsableEn(lecturas, carpeta.id);
+  const ajustes = lecturas.ajustes(carpeta.id);
 
   const dias = diasDeLaCarpeta ?? heredado.dias;
   const quien = responsableQueCorre(undefined, deQuienEsLaCarpeta, heredado.responsable);
 
+  const conArchivos = conSusArchivos(carpeta.id, agrupadas);
+  const identidades = conArchivos.map((p) => p.id);
+
   // Lo que cuelga de acá, con la herencia ya aplicada. Se pide antes de contar
   // nada porque los números de esta carpeta incluyen los de abajo.
-  const hijas =
+  //
+  // **Y a la vez que los estados de esta.** Son carpetas distintas: lo que
+  // `estadosDe` muda acá no lo toca ninguna hija, y esperar a todo el árbol de
+  // abajo para recién preguntar por esta era sumar las dos esperas.
+  //
+  // **`estadosDe` va antes que las otras dos preguntas de esta carpeta, y
+  // solo.** Cuando una pieza cambia de nombre muda su ficha —y su plazo
+  // propio— a la clave nueva, y lo hace en esta misma lectura. Leyendo en
+  // paralelo, las otras dos preguntas veían la foto de antes de la mudanza: la
+  // clave vieja contaba como una aprobada que se fue —la misma pieza, dos
+  // veces— y el plazo propio se perdía hasta recargar.
+  //
+  // Los plazos propios de las piezas igual salen ya, y se vuelven a pedir
+  // después de `estadosDe`: la segunda pregunta sale de lo recordado en el
+  // pedido sin viajar, salvo que una mudanza lo haya olvidado al escribir (ver
+  // `recordadaPorPedido`), y entonces trae lo de después.
+  plazosDe(identidades).catch(() => undefined);
+  const [hijas, estados] = await Promise.all([
     hondura >= HONDURA
-      ? []
-      : await Promise.all(
+      ? Promise.resolve([] as CarpetaEnElTablero[])
+      : Promise.all(
           adentro
             .filter((c) => !esCarpetaReservada(c.name))
             .map((c) =>
-              ramaDelTablero(cliente, c, { dias, responsable: quien }, sinLeer, hondura + 1)
+              ramaDelTablero(
+                cliente,
+                c,
+                { dias, responsable: quien },
+                sinLeer,
+                hondura + 1,
+                lecturas
+              )
             )
-        );
-
-  const conArchivos = conSusArchivos(carpeta.id, agrupadas);
-  const identidades = conArchivos.map((p) => p.id);
-  // **`estadosDe` va primero, y solo.** Cuando una pieza cambia de nombre muda
-  // su ficha —y su plazo propio— a la clave nueva, y lo hace en esta misma
-  // lectura. Leyendo en paralelo, las otras dos preguntas veían la foto de
-  // antes de la mudanza: la clave vieja contaba como una aprobada que se fue
-  // —la misma pieza, dos veces— y el plazo propio se perdía hasta recargar.
-  const estados = await estadosDe(carpeta.id, conArchivos);
+        ),
+    estadosDe(carpeta.id, conArchivos),
+  ]);
   const [propios, seFueron] = await Promise.all([
     plazosDe(identidades),
     // Aprobadas que ya no dejaron ni un archivo en la carpeta.
@@ -513,7 +575,9 @@ async function ramaDelTablero(
     ...hijas.map((h) => h.vence),
   ].filter((f): f is Date => f !== null);
 
-  const persona = await personaPorId(quien ?? undefined);
+  // El nombre de quien la lleva, del equipo ya leído arriba: era un documento
+  // por carpeta.
+  const asignadaA = quien ? (lecturas.nombres.get(quien) ?? null) : null;
 
   return {
     cancha,
@@ -525,7 +589,7 @@ async function ramaDelTablero(
     cliente: cliente.nombre,
     carpetaId: carpeta.id,
     carpeta: carpeta.name,
-    asignadaA: persona?.nombre ?? null,
+    asignadaA,
     responsableQueCorre: quien ?? null,
     vence:
       fechas.length > 0 ? new Date(Math.min(...fechas.map((f) => f.getTime()))) : null,

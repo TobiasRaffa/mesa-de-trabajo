@@ -33,7 +33,7 @@
 // hay otro bueno sería esconder algo que la agencia dejó a la vista.
 
 import { entradaDe, entroAlCliente } from "@/lib/acceso";
-import { esCarpetaDeFacturas, escondidosEntre } from "@/lib/ajustes";
+import { esCarpetaDeFacturas, lectorDeAjustes } from "@/lib/ajustes";
 import { GALLETA_DE_GESTION } from "@/lib/contrasena";
 import { quienLleva } from "@/lib/sesion";
 import { recortaA, type Seccion } from "@/dominio/roles";
@@ -120,42 +120,65 @@ async function nodo(carpetaId: string): Promise<{ padres: string[]; nombre: stri
 }
 
 /**
- * ¿Hay un camino limpio desde acá hasta la carpeta del cliente?
+ * Lo que se aprende subiendo una vez desde las madres de algo.
  *
- * Limpio quiere decir que ningún escalón del camino está escondido ni es
- * «Facturas». «Entregas finales» sí se atraviesa: ahí es donde termina lo que
- * el cliente aprobó, y el cliente tiene que poder seguir viéndolo.
+ * `llega`: si hay un camino limpio hasta alguna de las raíces. Limpio quiere
+ * decir que ningún escalón del camino está escondido ni es «Facturas»
+ * —cuando se respetan los escondidos, que es del lado del cliente—. «Entregas
+ * finales» sí se atraviesa: ahí es donde termina lo que el cliente aprobó, y
+ * el cliente tiene que poder seguir viéndolo.
+ *
+ * `porFacturas`: si en el camino hacia arriba aparece «Facturas». Solo vale
+ * con `hastaArriba`, que es lo que hace falta para decidir de qué sección es
+ * un archivo (ver `archivoAutorizadoConSeccion`).
  *
  * Va por niveles y no en profundidad porque lo normal es encontrar la raíz en
- * el primero o el segundo: así se corta antes y se gastan menos pedidos.
+ * el primero o el segundo: así se corta antes y se gastan menos pedidos. Y
+ * **cada nivel se pregunta entero a la vez**: las carpetas de un mismo escalón
+ * no dependen unas de otras, y de a una eran viajes a Drive en fila.
  */
-async function hayCamino(
+async function subir(
   desde: string[],
   raices: string[],
-  /**
-   * Si lo escondido corta el camino.
-   *
-   * El cliente ve lo que la agencia dejó visible. **La agencia ve todo**,
-   * incluso lo que apagó: si no, apagar una carpeta la haría desaparecer de
-   * gestión y ya no habría dónde volver a prenderla.
-   */
-  { respetarEscondidos }: { respetarEscondidos: boolean }
-): Promise<boolean> {
-  if (raices.length === 0) return false;
+  {
+    escondido,
+    hastaArriba = false,
+  }: {
+    /**
+     * Si lo escondido corta el camino, y qué está escondido.
+     *
+     * El cliente ve lo que la agencia dejó visible. **La agencia ve todo**,
+     * incluso lo que apagó: si no, apagar una carpeta la haría desaparecer de
+     * gestión y ya no habría dónde volver a prenderla. Para ella va `null`.
+     *
+     * Se lee **una vez**, antes de subir, y no escalón por escalón: cada
+     * escalón era una lectura entera de los ajustes.
+     */
+    escondido: ((id: string) => boolean) | null;
+    /**
+     * Seguir subiendo después de encontrar la raíz, para saber si el camino
+     * pasa por «Facturas». Es la pregunta que antes hacía `pasaPorFacturas`
+     * con una segunda subida entera, detrás de esta.
+     */
+    hastaArriba?: boolean;
+  }
+): Promise<{ llega: boolean; porFacturas: boolean }> {
+  if (raices.length === 0) return { llega: false, porFacturas: false };
 
+  const respetarEscondidos = escondido !== null;
   const vistas = new Set<string>();
   let frontera = desde;
+  let llega = false;
+  let porFacturas = false;
 
   for (let nivel = 0; nivel < NIVELES && frontera.length > 0; nivel++) {
-    if (frontera.some((id) => raices.includes(id))) return true;
+    if (!llega && frontera.some((id) => raices.includes(id))) {
+      llega = true;
+      // Sabiendo ya las dos cosas, no hay nada más que subir.
+      if (!hastaArriba || porFacturas) return { llega, porFacturas };
+    }
 
-    // Se pregunta por toda la frontera de una vez: de a uno serían tantas
-    // lecturas del almacén como carpetas tenga el camino.
-    const escondidas = respetarEscondidos
-      ? await escondidosEntre(frontera)
-      : new Set<string>();
-
-    const siguiente: string[] = [];
+    const aMirar: string[] = [];
     for (const id of frontera) {
       // Una carpeta ya visitada no se vuelve a mirar: en Drive un elemento
       // puede tener varias madres, y sin esto un rombo se recorre dos veces.
@@ -163,11 +186,29 @@ async function hayCamino(
       vistas.add(id);
 
       // Rama muerta: por acá no se llega, aunque más arriba esté la raíz.
-      if (escondidas.has(id)) continue;
+      if (escondido?.(id)) continue;
 
-      const { padres, nombre } = await nodo(id);
-      if (respetarEscondidos && esCarpetaDeFacturas(nombre)) continue;
+      aMirar.push(id);
+    }
 
+    const nodos = await Promise.allSettled(aMirar.map((id) => nodo(id)));
+
+    const siguiente: string[] = [];
+    for (const r of nodos) {
+      if (r.status === "rejected") {
+        // Sin haber llegado, no se sabe si se llega: falla igual que fallaba
+        // subiendo de a uno. Ya adentro, lo único que falta saber es si es una
+        // factura, y sin poder saberlo se trata como factura: es la respuesta
+        // que cierra en vez de abrir.
+        if (!llega) throw r.reason;
+        return { llega, porFacturas: true };
+      }
+      const { padres, nombre } = r.value;
+      if (esCarpetaDeFacturas(nombre)) {
+        porFacturas = true;
+        if (respetarEscondidos) continue;
+        if (llega) return { llega, porFacturas };
+      }
       siguiente.push(...padres);
     }
     frontera = siguiente;
@@ -177,7 +218,7 @@ async function hayCamino(
   // último nivel y salía sin compararlos, así que el tope real quedaba uno
   // por debajo de `NIVELES`: el portal listaba la carpeta del sexto nivel y
   // acá se negaban sus archivos.
-  return frontera.some((id) => raices.includes(id));
+  return { llega: llega || frontera.some((id) => raices.includes(id)), porFacturas };
 }
 
 /**
@@ -242,11 +283,44 @@ export async function archivoAutorizado(
   fileId: string,
   quien: QuienPide
 ): Promise<MetadatosArchivo | null> {
+  return (await autorizar(fileId, quien, false))?.archivo ?? null;
+}
+
+/**
+ * Lo mismo, y además **de qué sección es**: si el camino pasa por «Facturas».
+ *
+ * Es lo que preguntan las rutas que sirven bytes del lado de la agencia —lo
+ * que se cobra es otra sección—, y se preguntaba con una segunda subida entera
+ * por Drive, `pasaPorFacturas`, después de terminar la primera. Ahora es una
+ * sola: la misma subida sigue hasta arriba y anota si pasó por ahí.
+ *
+ * Del lado del cliente `deFacturas` es siempre `false`: «Facturas» ya le corta
+ * el camino, así que lo que llega hasta acá no es una factura.
+ */
+export async function archivoAutorizadoConSeccion(
+  fileId: string,
+  quien: QuienPide
+): Promise<{ archivo: MetadatosArchivo; deFacturas: boolean } | null> {
+  return autorizar(fileId, quien, quien.tipo === "agencia");
+}
+
+async function autorizar(
+  fileId: string,
+  quien: QuienPide,
+  conSeccion: boolean
+): Promise<{ archivo: MetadatosArchivo; deFacturas: boolean } | null> {
   const deLaAgencia = quien.tipo === "agencia";
   if (!deLaAgencia && !quien.raiz) return null;
 
   try {
-    const archivo = await metadatosArchivo(fileId);
+    // El archivo y lo escondido, a la vez: ninguno necesita al otro. Lo
+    // escondido se lee una sola vez y vale para el archivo y para cada escalón
+    // del camino. La agencia no lo necesita: ve todo.
+    const [archivo, ajustes] = await Promise.all([
+      metadatosArchivo(fileId),
+      deLaAgencia ? null : lectorDeAjustes(),
+    ]);
+    const escondido = ajustes ? (id: string) => !ajustes(id).visible : null;
 
     // **Una carpeta no es un archivo.** Pedir una por esta puerta llegaba
     // hasta el final y reventaba al intentar descargarla: un 502 donde tenía
@@ -263,13 +337,14 @@ export async function archivoAutorizado(
     if (archivo.trashed) return null;
 
     // El archivo en sí puede estar escondido aunque su carpeta se muestre.
-    if (!deLaAgencia && (await escondidosEntre([fileId])).has(fileId)) return null;
+    if (escondido?.(fileId)) return null;
 
     const raices = quien.tipo === "agencia" ? quien.raices : (quien.raices ?? [quien.raiz]);
-    const adentro = await hayCamino(archivo.parents ?? [], raices, {
-      respetarEscondidos: !deLaAgencia,
+    const { llega, porFacturas } = await subir(archivo.parents ?? [], raices, {
+      escondido,
+      hastaArriba: conSeccion,
     });
-    return adentro ? archivo : null;
+    return llega ? { archivo, deFacturas: conSeccion && porFacturas } : null;
   } catch {
     return null;
   }
@@ -419,44 +494,6 @@ async function quienPasa(
 }
 
 /**
- * Si el camino hasta esto pasa por «Facturas».
- *
- * **Lo que se cobra es una sección aparte, y eso tiene que valer también para
- * los bytes.** Sin esto, la ruta del archivo dejaba que alguien de Facturación
- * se bajara un boceto, y que alguien de Diseño se bajara una factura: los dos
- * tenían «alguna» sección de las que abren archivos, y el archivo no decía de
- * cuál era.
- *
- * Sube por las mismas carpetas que ya recorrió la autorización, y esas
- * respuestas están recordadas, así que no cuesta un viaje nuevo a Google.
- */
-export async function pasaPorFacturas(fileId: string): Promise<boolean> {
-  try {
-    const { parents } = await metadatosArchivo(fileId);
-    let frontera = parents ?? [];
-    const vistas = new Set<string>();
-
-    for (let nivel = 0; nivel < NIVELES && frontera.length > 0; nivel++) {
-      const siguiente: string[] = [];
-      for (const id of frontera) {
-        if (vistas.has(id)) continue;
-        vistas.add(id);
-
-        const { padres, nombre } = await nodo(id);
-        if (esCarpetaDeFacturas(nombre)) return true;
-        siguiente.push(...padres);
-      }
-      frontera = siguiente;
-    }
-    return false;
-  } catch {
-    // Sin poder saberlo, se trata como factura: es la respuesta que cierra en
-    // vez de abrir.
-    return true;
-  }
-}
-
-/**
  * Si algo —carpeta o archivo— es una de estas raíces o cuelga de alguna.
  *
  * Es para gestión, y por eso **no** respeta lo escondido: la agencia tiene que
@@ -471,7 +508,7 @@ export async function cuelgaDeAlguna(id: string, raices: string[]): Promise<bool
 
   try {
     const { parents } = await metadatosArchivo(id);
-    return await hayCamino(parents ?? [], raices, { respetarEscondidos: false });
+    return (await subir(parents ?? [], raices, { escondido: null })).llega;
   } catch {
     return false;
   }

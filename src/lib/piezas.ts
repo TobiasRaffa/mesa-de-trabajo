@@ -13,7 +13,6 @@
 // la discusión de «esto ya lo habíamos aprobado» sin que nadie tenga que
 // acordarse.
 
-import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
 import type { Estado } from "@/dominio/pieza";
@@ -21,6 +20,7 @@ import { archivosDe, metadatosArchivo, type ArchivoDrive } from "@/lib/google";
 import { mudarPublicacion } from "@/lib/publicaciones";
 import { mudarPlazo } from "@/lib/plazos";
 import { mudarResponsable } from "@/lib/responsables";
+import { porPedido } from "@/lib/porPedido";
 // Los hitos y cómo se leen viven en el dominio: los necesita una pantalla, y
 // este módulo lee y escribe archivos. Se reexportan para no obligar a nadie a
 // cambiar de puerta.
@@ -132,20 +132,27 @@ export type EstadoDePieza = {
  * misma tabla en un solo render: en la computadora, ochenta lecturas del mismo
  * archivo; en internet, ochenta viajes.
  *
- * `cache` de React lo recuerda mientras dure el pedido y lo olvida después, así
- * que nada queda viejo entre una pantalla y la siguiente. Lo que esto mismo
+ * `porPedido` lo recuerda mientras dure el pedido —el render, o la acción o la
+ * ruta envuelta en `enUnPedido`— y lo olvida después, así que nada queda viejo
+ * entre una pantalla y la siguiente. Lo que esto mismo
  * escribe se le anota encima, abajo, para que el recuerdo no quede atrasado
  * respecto de lo que acaba de guardar.
  */
-const cajaDePiezas = cache(() => ({
-  // La **promesa**, no el resultado: dos lecturas que salen a la vez tienen
-  // que colgarse del mismo viaje, no hacer dos.
-  pedido: null as Promise<Record<string, EstadoDePieza>> | null,
-}));
+const cajaDePiezas = () =>
+  porPedido("piezas:caja", () => ({
+    // La **promesa**, no el resultado: dos lecturas que salen a la vez tienen
+    // que colgarse del mismo viaje, no hacer dos.
+    pedido: null as Promise<Record<string, EstadoDePieza>> | null,
+  }));
 
 function todasLasPiezas(): Promise<Record<string, EstadoDePieza>> {
   const caja = cajaDePiezas();
-  caja.pedido ??= almacen.todo();
+  // Una lectura que falló no se queda recordada: en una acción el pedido dura
+  // varios pasos, y el siguiente tiene que poder volver a intentar.
+  caja.pedido ??= almacen.todo().catch((e) => {
+    caja.pedido = null;
+    throw e;
+  });
   return caja.pedido;
 }
 
@@ -694,8 +701,9 @@ export async function archivosAnotadosDe(carpetaId: string): Promise<Record<stri
 }
 
 export async function piezasDeLaCarpeta(carpetaId: string): Promise<ArchivoDrive[]> {
-  const presentes = await archivosDe(carpetaId);
-  const mudadas = await mudadasDe(carpetaId);
+  // Las dos a la vez: una le pregunta a Drive y la otra a la base, y ninguna
+  // necesita a la otra.
+  const [presentes, mudadas] = await Promise.all([archivosDe(carpetaId), mudadasDe(carpetaId)]);
   const faltantes = mudadas.filter((id) => !presentes.some((a) => a.id === id));
   if (faltantes.length === 0) return presentes;
 

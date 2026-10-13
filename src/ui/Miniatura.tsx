@@ -71,8 +71,21 @@ export function Miniatura({
   }
 
   return (
+    // **Perezosa y sin frenar el dibujo.** Cada miniatura es un pedido a
+    // nuestro servidor, que a su vez autoriza y le pregunta a Drive: un
+    // calendario o una carpeta larga los disparaba todos de entrada, incluidos
+    // los que quedaban muy abajo, y competían con lo que sí se estaba mirando.
+    // `lazy` los pide al acercarse a la vista y `async` decodifica sin trabar
+    // el resto de la pantalla.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={alt} className={className} onError={() => setFalloDe(src)} />
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFalloDe(src)}
+    />
   );
 }
 

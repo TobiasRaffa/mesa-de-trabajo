@@ -118,14 +118,18 @@ export async function puertaDe(token: string): Promise<Puerta | null> {
   const ajustes = await ajustesDe(carpetaId);
   if (!ajustes.visible) return null;
 
-  for (const cliente of clientes) {
-    try {
-      const carpeta = (await subcarpetasDe(cliente.id)).find((c) => c.id === carpetaId);
-      if (carpeta) {
-        return { tipo: "carpeta", cliente, carpetaId, carpetaNombre: carpeta.name };
-      }
-    } catch {
-      // Un cliente cuya carpeta no se puede leer no invalida a los demás.
+  // **Las carpetas de todos los clientes a la vez**, y no de a uno: eran un
+  // viaje a Drive por cliente en fila, en cada visita por un link de carpeta.
+  // Gana el primero en el orden de siempre, igual que cuando se iba de a uno.
+  // `allSettled`: un cliente cuya carpeta no se puede leer no invalida a los
+  // demás.
+  const deCadaUno = await Promise.allSettled(clientes.map((c) => subcarpetasDe(c.id)));
+  for (const [i, cliente] of clientes.entries()) {
+    const suyas = deCadaUno[i];
+    if (suyas.status !== "fulfilled") continue;
+    const carpeta = suyas.value.find((c) => c.id === carpetaId);
+    if (carpeta) {
+      return { tipo: "carpeta", cliente, carpetaId, carpetaNombre: carpeta.name };
     }
   }
 

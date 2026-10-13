@@ -14,6 +14,7 @@
 
 import { randomUUID } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 
 export type ClaseDeAviso =
   /** La agencia entregó una tanda. Es el único que va hacia el cliente. */
@@ -118,7 +119,10 @@ function esAviso(v: unknown): v is Aviso {
   return typeof a.id === "string" && typeof a.cuando === "string";
 }
 
-const almacen = coleccion<Aviso>("avisos", esAviso);
+// Recordada por pedido: la barra de gestión cuenta los sin leer en cada
+// pantalla y el tablero los vuelve a pedir para la campana, en el mismo render.
+// Escribir la olvida sola (ver `recordadaPorPedido`).
+const almacen = recordadaPorPedido(coleccion<Aviso>("avisos", esAviso), "avisos");
 
 export async function losAvisos(): Promise<Aviso[]> {
   // Lo más nuevo primero. Se ordena al leer y no al guardar: el almacén guarda

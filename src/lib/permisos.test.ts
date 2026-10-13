@@ -13,6 +13,11 @@ vi.mock("@/lib/clientes", () => ({ clientesHabilitados: vi.fn() }));
 vi.mock("@/lib/ajustes", async (original) => ({
   ...(await original<typeof import("@/lib/ajustes")>()),
   escondidosEntre: vi.fn(async (ids: string[]) => new Set(ids.filter((i) => ESCONDIDOS.has(i)))),
+  // El permiso lee lo escondido una sola vez y pregunta escalón por escalón.
+  lectorDeAjustes: vi.fn(async () => (id: string) => ({
+    visible: !ESCONDIDOS.has(id),
+    vista: "lista" as const,
+  })),
 }));
 
 // Las secciones van en el tipo desde que la separación por rol alcanza también
@@ -28,6 +33,7 @@ import { metadatosArchivo } from "@/lib/google";
 import { SECCIONES } from "@/dominio/roles";
 import {
   archivoAutorizado,
+  archivoAutorizadoConSeccion,
   cadenaHasta,
   carpetasAdministradas,
   olvidarElArbol,
@@ -439,6 +445,74 @@ describe("la agencia mira con otra vara", () => {
     // si mañana alguien le comparte otra carpeta, no entra por acá.
     driveConArbol({ "archivo-1": ["ajena-hija"], "ajena-hija": [AJENA] });
     await expect(archivoAutorizado("archivo-1", comoAgencia)).resolves.toBeNull();
+  });
+});
+
+/**
+ * De qué sección es un archivo, en **la misma** subida que lo autoriza.
+ *
+ * Las rutas de archivos preguntaban dos veces por el mismo camino: una para
+ * autorizar y otra, detrás, para saber si pasaba por «Facturas». Ahora es una
+ * sola, y tiene que contestar lo mismo que contestaban las dos.
+ */
+describe("autorizar y saber si es una factura, de una vez", () => {
+  const comoAgencia = { tipo: "agencia" as const, raices: [CLIENTE], secciones: TODAS };
+
+  /** Un Drive con nombres propios: el de la carpeta decide si es «Facturas». */
+  function driveConNombres(arbol: Record<string, string[]>, nombres: Record<string, string>) {
+    const carpetas = new Set(Object.values(arbol).flat());
+    mock.mockImplementation(async (id: string) => ({
+      id,
+      name: nombres[id] ?? id,
+      mimeType: carpetas.has(id) ? "application/vnd.google-apps.folder" : "image/jpeg",
+      parents: arbol[id],
+    }));
+  }
+
+  it("una factura es de Facturas", async () => {
+    driveConNombres({ "archivo-1": ["f"], f: [CLIENTE] }, { f: "Facturas" });
+    const r = await archivoAutorizadoConSeccion("archivo-1", comoAgencia);
+    expect(r?.deFacturas).toBe(true);
+  });
+
+  it("aunque esté más abajo, en una subcarpeta de Facturas", async () => {
+    driveConNombres({ "archivo-1": ["sep"], sep: ["f"], f: [CLIENTE] }, { f: "Facturas" });
+    expect((await archivoAutorizadoConSeccion("archivo-1", comoAgencia))?.deFacturas).toBe(true);
+  });
+
+  it("un boceto no", async () => {
+    driveConNombres({ "archivo-1": ["logos"], logos: [CLIENTE] }, {});
+    const r = await archivoAutorizadoConSeccion("archivo-1", comoAgencia);
+    expect(r).not.toBeNull();
+    expect(r?.deFacturas).toBe(false);
+  });
+
+  it("si arriba de la raíz no se puede mirar, se trata como factura: cierra en vez de abrir", async () => {
+    driveConNombres({ "archivo-1": ["logos"], logos: [CLIENTE], [CLIENTE]: ["arriba"] }, {});
+    mock.mockImplementation(async (id: string) => {
+      if (id === "arriba") throw new Error("Drive: no se puede ver");
+      return {
+        id,
+        name: id,
+        mimeType: id === "archivo-1" ? "image/jpeg" : "application/vnd.google-apps.folder",
+        parents: { "archivo-1": ["logos"], logos: [CLIENTE], [CLIENTE]: ["arriba"] }[id],
+      };
+    });
+    const r = await archivoAutorizadoConSeccion("archivo-1", comoAgencia);
+    expect(r, "Llega igual: el camino hasta la raíz está limpio.").not.toBeNull();
+    expect(r?.deFacturas).toBe(true);
+  });
+
+  it("del lado del cliente no se pregunta: Facturas ya le corta el camino", async () => {
+    driveConNombres({ "archivo-1": ["logos"], logos: [CLIENTE] }, {});
+    const r = await archivoAutorizadoConSeccion("archivo-1", comoCliente(CLIENTE));
+    expect(r?.deFacturas).toBe(false);
+  });
+
+  it("y autoriza exactamente lo mismo que la otra", async () => {
+    driveConNombres({ "archivo-1": ["sub"], sub: ["otro-cliente"] }, {});
+    expect(await archivoAutorizadoConSeccion("archivo-1", comoAgencia)).toBeNull();
+    expect(await archivoAutorizado("archivo-1", comoAgencia)).toBeNull();
   });
 });
 

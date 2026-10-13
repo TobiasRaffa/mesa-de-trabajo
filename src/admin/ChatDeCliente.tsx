@@ -17,11 +17,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  escribirComoAgencia,
-  marcarChatLeido,
-  traerConversacion,
-} from "@/app/(admin)/gestion/acciones";
+import { escribirComoAgencia, marcarChatLeido } from "@/app/(admin)/gestion/acciones";
+import { leerChat } from "@/admin/leerDeGestion";
 import type { Mensaje } from "@/lib/conversaciones";
 import { Conversacion, juntarMensajes } from "@/ui/Conversacion";
 
@@ -85,9 +82,11 @@ export function ChatDeCliente({
 
     async function traer() {
       try {
-        // Por acción y no por la ruta del portal: esa pide la galleta del
-        // cliente, y la agencia está del otro lado del mostrador.
-        const r = await traerConversacion(clienteId, entera);
+        // Por la ruta de gestión y no por la del portal: esa pide la galleta
+        // del cliente, y la agencia está del otro lado del mostrador. Y por
+        // una ruta y no por una acción: las acciones van de a una, y con el
+        // reloj andando mandar un mensaje esperaba a que volviera la pregunta.
+        const r = await leerChat(clienteId, entera);
         if (!vivo) return;
         if (r.ok) {
           // Se junta con lo que había, no se reemplaza: ver `juntarMensajes`.
@@ -120,7 +119,7 @@ export function ChatDeCliente({
   async function verLoAnterior() {
     setTrayendo(true);
     try {
-      const r = await traerConversacion(clienteId, true);
+      const r = await leerChat(clienteId, true);
       if (r.ok) {
         setMensajes((previos) => juntarMensajes(previos, r.mensajes));
         setHayAnteriores(false);

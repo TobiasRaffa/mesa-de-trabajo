@@ -13,6 +13,12 @@ import { elEquipo } from "@/lib/equipo";
 export const dynamic = "force-dynamic";
 
 export default async function Clientes() {
+  // El equipo sale a la vez que el panel: se pedía recién cuando el panel
+  // terminaba, que es lo que le pregunta a Drive. Si el panel falla, no se
+  // espera, y no puede quedar un rechazo suelto.
+  const delEquipo = elEquipo();
+  delEquipo.catch(() => undefined);
+
   let clientes;
   try {
     clientes = await panelDeClientes();
@@ -20,7 +26,7 @@ export default async function Clientes() {
     return <ErrorDeDrive error={error} titulo="Clientes" />;
   }
 
-  const equipo = await elEquipo();
+  const equipo = await delEquipo;
   const sinClave = clientes.filter((c) => c.habilitado && !c.tieneClave).length;
 
   return (

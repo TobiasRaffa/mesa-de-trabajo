@@ -31,6 +31,21 @@ export async function plazosDe(ids: string[]): Promise<Record<string, number>> {
   return salida;
 }
 
+/**
+ * Todos los días puestos a mano, de una sola lectura.
+ *
+ * Para el tablero, que baja por todas las carpetas de todos los clientes y
+ * preguntaba de a una. Lo que devuelve se pregunta igual que `plazoDe`: sin
+ * entrada es «hereda».
+ */
+export async function todosLosPlazos(): Promise<Record<string, number>> {
+  const salida: Record<string, number> = {};
+  for (const [id, valor] of Object.entries(await almacen.leerTodos())) {
+    if (typeof valor === "number") salida[id] = valor;
+  }
+  return salida;
+}
+
 export async function plazoDe(id: string): Promise<number | undefined> {
   const valor = await almacen.leerUno(id);
   return typeof valor === "number" ? valor : undefined;

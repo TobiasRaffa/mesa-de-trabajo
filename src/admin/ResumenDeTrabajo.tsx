@@ -36,12 +36,11 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
-  abrirCarpeta,
   habilitarExtraDePieza,
-  historiaDeCarpeta,
   pasarAFinales,
   unirConLaOtra,
 } from "@/app/(admin)/gestion/acciones";
+import { leerCarpeta, leerHistoria } from "@/admin/leerDeGestion";
 import { DetalleDePieza } from "@/admin/DetalleDePieza";
 import { ConfigurarPieza } from "@/admin/ConfigurarPieza";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
@@ -205,27 +204,14 @@ export function ResumenDeTrabajo({
     texto: string;
   } | null>(null);
 
+  // **La lista de piezas primero, y sin esperar a la historia.** Las dos se
+  // pedían como acciones de servidor, que Next despacha de a una: la lista —lo
+  // que se mira primero— esperaba en fila a la historia, que pregunta por los
+  // comentarios de Drive de cada archivo y es lo lento. Por `GET` salen las
+  // dos a la vez, y esta sale antes.
   useEffect(() => {
     let vivo = true;
-    historiaDeCarpeta(c.carpetaId)
-      .then((r) => {
-        if (!vivo) return;
-        if (r.ok) {
-          setHistoria(r.piezas);
-          setErrorHistoria(null);
-        } else {
-          setErrorHistoria(r.motivo);
-        }
-      })
-      .catch(() => vivo && setErrorHistoria("No pude leer lo que pidió el cliente."));
-    return () => {
-      vivo = false;
-    };
-  }, [c.carpetaId, vuelta]);
-
-  useEffect(() => {
-    let vivo = true;
-    abrirCarpeta(c.carpetaId, {
+    leerCarpeta(c.carpetaId, {
       dias: c.diasQueCorren,
       responsable: c.responsableQueCorre,
     })
@@ -241,6 +227,24 @@ export function ResumenDeTrabajo({
       vivo = false;
     };
   }, [c.carpetaId, c.diasQueCorren, c.responsableQueCorre, vuelta]);
+
+  useEffect(() => {
+    let vivo = true;
+    leerHistoria(c.carpetaId)
+      .then((r) => {
+        if (!vivo) return;
+        if (r.ok) {
+          setHistoria(r.piezas);
+          setErrorHistoria(null);
+        } else {
+          setErrorHistoria(r.motivo);
+        }
+      })
+      .catch(() => vivo && setErrorHistoria("No pude leer lo que pidió el cliente."));
+    return () => {
+      vivo = false;
+    };
+  }, [c.carpetaId, vuelta]);
 
   // **Lo que sigue en juego primero.** Lo aprobado no desaparece —acá nada
   // desaparece— pero no es lo que se vino a mirar: queda al final, con su

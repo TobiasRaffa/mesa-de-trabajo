@@ -19,6 +19,7 @@
 
 import { randomBytes } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 import { carpetasCompartidas, type CarpetaDrive } from "@/lib/google";
 
 export type AjustesDeCliente = {
@@ -107,7 +108,13 @@ function esAjuste(v: unknown): v is AjustesDeCliente {
   return typeof x.token === "string" && x.token.length > 0;
 }
 
-const almacen = coleccion<AjustesDeCliente>("clientes", esAjuste);
+// Recordada por pedido: la lista de clientes la pide cada puerta, cada cerrojo
+// de alcance y cada pantalla, varias veces por clic. Escribir la olvida sola
+// (ver `recordadaPorPedido`).
+const almacen = recordadaPorPedido(
+  coleccion<AjustesDeCliente>("clientes", esAjuste),
+  "clientes"
+);
 
 /** Lo guardado, con los huecos completados. */
 async function leerGuardado(): Promise<Record<string, AjustesDeCliente>> {
@@ -137,8 +144,8 @@ async function leerGuardado(): Promise<Record<string, AjustesDeCliente>> {
  * Apagarlo es lo que hay que hacer a propósito.
  */
 export async function todosLosClientes(): Promise<Cliente[]> {
-  const carpetas = await carpetasCompartidas();
-  const guardado = await leerGuardado();
+  // Las dos a la vez: una es Drive y la otra la base, y ninguna espera a la otra.
+  const [carpetas, guardado] = await Promise.all([carpetasCompartidas(), leerGuardado()]);
 
   // Los clientes recién descubiertos: los que Drive comparte y todavía no
   // tienen ficha guardada. Se les genera el link una sola vez.

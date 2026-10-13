@@ -92,12 +92,19 @@ export type ConComentarios = {
  */
 export async function conLosComentariosDelCliente(
   piezas: PiezaConArchivos[],
-  estados: Record<string, EstadoDePieza>
+  estados: Record<string, EstadoDePieza>,
+  /**
+   * Cómo firma el equipo, si quien llama ya lo tiene a mano.
+   *
+   * El portal llama a esto una vez por carpeta, y cada vez se volvía a leer el
+   * equipo entero para lo mismo. Sin esto se lee acá, como siempre.
+   */
+  firmasDelEquipo: () => Promise<string[]> = comoFirmaElEquipo
 ): Promise<ConComentarios> {
   if (piezas.length === 0) return { estados, sinCopiar: {} };
 
   const [firmas, porPieza] = await Promise.all([
-    comoFirmaElEquipo(),
+    firmasDelEquipo(),
     Promise.all(
       piezas.map(async (p): Promise<ComentarioDeDrive[] | null> => {
         // Una pregunta por archivo. Son más que antes —una por vuelta en vez
@@ -128,39 +135,45 @@ export async function conLosComentariosDelCliente(
   const salida = { ...estados };
   const sinCopiar: Record<string, ComentarioDeDrive[]> = {};
 
-  // De a una y en orden, igual que al enviar la revisión.
-  for (const [i, { id, archivos }] of piezas.entries()) {
-    const foto = salida[id];
-    const leidos = porPieza[i];
-    if (!foto) continue;
-    if (!leidos) {
-      sinCopiar[id] = [];
-      continue;
-    }
+  // **Cada pieza por su lado, todas a la vez.** Iban de a una y en orden, y
+  // cada una que tenía algo nuevo era un viaje a la base esperando al de la
+  // anterior. Son documentos distintos —una pieza no mira a otra— y lo de
+  // cada una se decide igual que antes: sobre su foto, y se escribe sobre lo
+  // que haya ahora.
+  await Promise.all(
+    piezas.map(async ({ id, archivos }, i) => {
+      const foto = salida[id];
+      const leidos = porPieza[i];
+      if (!foto) return;
+      if (!leidos) {
+        sinCopiar[id] = [];
+        return;
+      }
 
-    const ultima = archivos[archivos.length - 1]?.version;
-    const delCliente = leidos.filter((c) => !esDelEquipo(c, firmas));
+      const ultima = archivos[archivos.length - 1]?.version;
+      const delCliente = leidos.filter((c) => !esDelEquipo(c, firmas));
 
-    // Se pregunta primero sobre la foto, para no ir a la base cuando no hay
-    // nada que escribir, que es casi siempre.
-    let final = foto;
-    if (ponerAlDia(foto, delCliente, ultima)) {
-      // **Y se escribe sobre lo que hay ahora, no sobre la foto.** La foto se
-      // leyó antes de esperar a Drive, y escribir la pieza entera armada
-      // encima de ella deshacía lo que otro guardó en el medio: una revisión
-      // enviada, una aprobación, un cambio anotado. Lo leído de Drive es un
-      // dato estable y vale como constante adentro de la transición.
-      const r = await cambiarPieza<EstadoDePieza>(foto.carpetaId, id, (actual) => {
-        const nueva = ponerAlDia(actual, delCliente, ultima);
-        return nueva ? { commit: nueva } : { abort: actual };
-      });
-      final = "pieza" in r ? r.pieza : r.abort;
-      salida[id] = final;
-    }
+      // Se pregunta primero sobre la foto, para no ir a la base cuando no hay
+      // nada que escribir, que es casi siempre.
+      let final = foto;
+      if (ponerAlDia(foto, delCliente, ultima)) {
+        // **Y se escribe sobre lo que hay ahora, no sobre la foto.** La foto se
+        // leyó antes de esperar a Drive, y escribir la pieza entera armada
+        // encima de ella deshacía lo que otro guardó en el medio: una revisión
+        // enviada, una aprobación, un cambio anotado. Lo leído de Drive es un
+        // dato estable y vale como constante adentro de la transición.
+        const r = await cambiarPieza<EstadoDePieza>(foto.carpetaId, id, (actual) => {
+          const nueva = ponerAlDia(actual, delCliente, ultima);
+          return nueva ? { commit: nueva } : { abort: actual };
+        });
+        final = "pieza" in r ? r.pieza : r.abort;
+        salida[id] = final;
+      }
 
-    const copiados = new Set(final.comentariosCopiados ?? []);
-    sinCopiar[id] = delCliente.filter((c) => !copiados.has(c.id));
-  }
+      const copiados = new Set(final.comentariosCopiados ?? []);
+      sinCopiar[id] = delCliente.filter((c) => !copiados.has(c.id));
+    })
+  );
 
   return { estados: salida, sinCopiar };
 }

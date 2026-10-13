@@ -11,8 +11,8 @@
 // agencia haya compartido la carpeta—. Lo encontró una prueba a mano contra la
 // ruta, no el navegador.
 //
-// La app de gestión no usa esta ruta: pide los mensajes por una acción de
-// servidor, del lado de la agencia.
+// La app de gestión no usa esta ruta: pide los mensajes por la suya,
+// `/api/gestion/chat`, con la sesión de la agencia.
 
 import type { NextRequest } from "next/server";
 import { cookies } from "next/headers";
@@ -29,9 +29,10 @@ const sinDetalle = (mensaje: string, codigo: number) =>
 /**
  * A quién sirve esta ruta.
  *
- * **Solo el cliente.** La agencia no la usa: pide los mensajes por una acción
- * de servidor, que además le marca el chat como leído. Dejarla abierta «por si
- * acaso» sería una segunda puerta a la misma conversación, con otro criterio.
+ * **Solo el cliente.** La agencia no la usa: pide los mensajes por su propia
+ * ruta, con su sesión y el mismo criterio que sus acciones. Dejar esta abierta
+ * también para ella «por si acaso» sería una segunda puerta a la misma
+ * conversación, con otro criterio.
  */
 const PUERTA: Puerta = { agencia: null, cliente: true };
 

@@ -24,7 +24,6 @@
 // quitarle el acceso a alguien no haría efecto hasta que volviera a entrar, y
 // «le saqué el acceso» tiene que querer decir ahora.
 
-import { cache } from "react";
 import { cookies } from "next/headers";
 import { GALLETA_DE_GESTION, leerGalleta } from "@/lib/contrasena";
 import { claveCorrecta, claveDesde } from "@/lib/claves";
@@ -38,6 +37,7 @@ import {
 } from "@/lib/equipo";
 import { abarca, type Alcance, type Seccion } from "@/dominio/roles";
 import { NOMBRE_DE_LA_AGENCIA } from "@/dominio/agencia";
+import { porPedido } from "@/lib/porPedido";
 
 /** Cómo se firma lo que no lo manda una persona identificada. */
 export const LA_AGENCIA = "El equipo";
@@ -85,16 +85,48 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
 
   const leida = leerGalleta(galleta);
   if (!leida) return null;
-  const { personaId: id, emitida } = leida;
 
+  // **Una vez por pedido, y nunca entre uno y otro.** La puerta, el cerrojo de
+  // la acción, el alcance y la firma preguntan lo mismo varias veces en un solo
+  // clic, y cada respuesta son viajes a la base. Se recuerda solo mientras dura
+  // el pedido (ver `porPedido`): quitarle el acceso a alguien vale en el clic
+  // siguiente. La clave es la galleta entera, ya validada: otra galleta en el
+  // mismo pedido es otra pregunta.
+  return porPedido(`sesion:${galleta}`, () => sesionDe(leida));
+}
+
+async function sesionDe({
+  personaId: id,
+  emitida,
+}: {
+  personaId: string;
+  emitida: number;
+}): Promise<Sesion | null> {
   // **Ya no existe una sesión sin persona.** Antes la llave del equipo abría una
   // sesión de admin mientras nadie tuviera contraseña. Una galleta de ese tipo,
   // si el navegador la sigue mandando, no abre nada.
   if (id === ID_DE_LA_LLAVE_VIEJA) return null;
 
-  const persona = await personaPorId(id);
+  // **Las tres preguntas salen juntas.** Eran tres viajes a la base uno detrás
+  // del otro —la persona, desde cuándo vale su contraseña, cuándo salió— y los
+  // dos últimos se preguntan por el mismo identificador que trae la galleta.
+  // Las comprobaciones de abajo son las mismas y en el mismo orden.
+  const [persona, desdeDeLaGalleta, salidaDeLaGalleta] = await Promise.all([
+    personaPorId(id),
+    claveDesde(id),
+    salioEl(id),
+  ]);
   // Se fue del equipo: la galleta que le quedó en el navegador no abre nada.
   if (!persona) return null;
+
+  // Lo de la contraseña y la salida va por el identificador **de la ficha**,
+  // como siempre. Es el mismo que el de la galleta salvo que alguien haya
+  // cargado una ficha a mano con otro adentro; en ese caso raro se vuelve a
+  // preguntar por el de la ficha, y la respuesta es la de antes.
+  const mismo = persona.id === id;
+  const [desde, salio] = mismo
+    ? [desdeDeLaGalleta, salidaDeLaGalleta]
+    : await Promise.all([claveDesde(persona.id), salioEl(persona.id)]);
 
   // Sin contraseña no hay sesión: se la reiniciaron, y hasta que elija otra no
   // entra nadie con su nombre. Y una galleta de antes de la contraseña actual
@@ -110,13 +142,12 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
   // Redondear las dos al segundo le da el beneficio de la duda a la galleta
   // emitida dentro del mismo segundo. Lo que se pierde es echar a una sesión
   // abierta en ese segundo; lo que se gana es que estrenar contraseña funcione.
-  const desde = await claveDesde(persona.id);
   if (desde === null || emitida < Math.floor(desde / 1000)) return null;
 
   // Y una galleta de antes de su última salida tampoco: «Salir» cierra todas.
   // Dos segundos de margen: la salida y la galleta pueden anotarse en máquinas
   // distintas, y un reloj apenas adelantado rechazaba la sesión recién abierta.
-  if (emitida < Math.floor((await salioEl(persona.id)) / 1000) - 2) return null;
+  if (emitida < Math.floor(salio / 1000) - 2) return null;
 
   return {
     persona,
@@ -133,13 +164,15 @@ export async function quienLleva(galleta: string | undefined): Promise<Sesion | 
  * dos últimas son viajes a la base. Una acción cualquiera la pregunta cuatro o
  * cinco veces —el cerrojo de sección, el alcance de clientes, la firma con la
  * que queda anotado lo que hace— más las de la puerta, así que eran diez
- * viajes por clic donde alcanza con dos. `cache` de React memoriza por pedido:
- * dentro del mismo, la respuesta es la misma; entre pedidos, no se recuerda
- * nada, que es lo que hace que quitarle el acceso a alguien valga **ahora**.
+ * viajes por clic donde alcanza con dos. Lo recuerda `quienLleva`, por pedido:
+ * en un render con `cache` de React —que era lo único que había, y en las
+ * acciones no recordaba nada— y en una acción o ruta envuelta en `enUnPedido`.
+ * Entre pedidos no se recuerda nada, que es lo que hace que quitarle el acceso
+ * a alguien valga **ahora**.
  */
-export const miSesion = cache(async (): Promise<Sesion | null> => {
+export async function miSesion(): Promise<Sesion | null> {
   return quienLleva((await cookies()).get(GALLETA_DE_GESTION)?.value);
-});
+}
 
 /**
  * Quién está usando esto, o `null` si no se sabe.

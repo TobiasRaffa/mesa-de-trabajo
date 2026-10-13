@@ -12,6 +12,7 @@
 // pedir que un cambio de horario lo mueva un día.
 
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 import { diaEnBuenosAires } from "@/lib/fechas";
 
 /** `AAAA-MM-DD`. */
@@ -55,7 +56,13 @@ export function fechaDeDia(dia: DiaSuelto): Date {
   return new Date(`${dia}T12:00:00-03:00`);
 }
 
-const almacen = coleccion<DiaSuelto>("publicaciones", esDiaValido);
+// Recordada por pedido: el árbol y el portal preguntan las fechas una vez por
+// carpeta, y cada vez era la colección entera. Escribir la olvida sola (ver
+// `recordadaPorPedido`): una fecha mudada se ve en la lectura siguiente.
+const almacen = recordadaPorPedido(
+  coleccion<DiaSuelto>("publicaciones", esDiaValido),
+  "publicaciones"
+);
 
 export async function publicacionesDe(archivos: string[]): Promise<Record<string, DiaSuelto>> {
   const todo = await almacen.todo();

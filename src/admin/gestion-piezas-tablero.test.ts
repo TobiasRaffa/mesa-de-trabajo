@@ -16,7 +16,7 @@ vi.mock("@/admin/datos/clientes", () => ({
   misClientes: vi.fn(async () => [{ id: "cli", nombre: "Café Otoño" }]),
 }));
 vi.mock("@/lib/conversaciones", () => ({ sinLeerPorCliente: vi.fn(async () => ({})) }));
-vi.mock("@/lib/equipo", () => ({ personaPorId: vi.fn(async () => null) }));
+vi.mock("@/lib/equipo", () => ({ nombresDelEquipo: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/google", () => ({ subcarpetasDe }));
 vi.mock("@/lib/recordatorios", () => ({ recordarSiHaceFalta }));
 vi.mock("@/lib/piezas", async (original) => ({

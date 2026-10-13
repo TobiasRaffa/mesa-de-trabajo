@@ -27,7 +27,7 @@ import {
 } from "@/lib/ajustes";
 import { nombresDelEquipo } from "@/lib/equipo";
 import { subcarpetasDe } from "@/lib/google";
-import { estadosDe } from "@/lib/piezas";
+import { estadosDe, type EstadoDePieza } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { plazoDe, plazosDe, plazoQueCorre } from "@/lib/plazos";
 import {
@@ -233,7 +233,22 @@ export type Contenido = {
   archivos: NodoArchivo[];
   /** Las vueltas que nadie asignó todavía a un trabajo. */
   pendientes: NodoPendiente[];
+  /**
+   * Las cuentas de **esta** carpeta, como las dice su renglón en el árbol.
+   *
+   * Es lo que deja que entregar desde adentro de una carpeta ponga al día su
+   * renglón sin volver a pedir la carpeta de arriba entera: eran dos lecturas
+   * seguidas —la de adentro y la de arriba— para cambiar cuatro números que
+   * esta ya sabe. Salen de la misma cuenta que usa el renglón (`cuentasDe`).
+   */
+  resumen: ResumenDeCarpeta;
 };
+
+/** Los números del renglón de una carpeta, sin lo que hereda ni su nombre. */
+export type ResumenDeCarpeta = Pick<
+  NodoCarpeta,
+  "piezas" | "enJuego" | "sinRevisar" | "terminadas" | "sinEntregar" | "subcarpetas"
+>;
 
 /**
  * Un archivo que dice ser una vuelta —V2, V3— y espera que alguien diga de
@@ -254,25 +269,69 @@ export type NodoPendiente = {
 export type Heredado = { dias: number; responsable: string | null };
 
 /**
+ * Las cuentas de una carpeta a partir de sus piezas.
+ *
+ * Está escrita una vez porque la dicen dos lugares —el renglón de la carpeta,
+ * armado desde la de arriba, y el resumen que trae la carpeta misma al
+ * abrirla— y dos cuentas escritas aparte terminan contando distinto.
+ */
+function cuentasDe(
+  conArchivos: Array<{ id: string; version: number }>,
+  estados: Record<string, EstadoDePieza>,
+  sinAsignar: number
+): Omit<ResumenDeCarpeta, "subcarpetas"> {
+  const suyas = Object.values(estados);
+  const terminadas = suyas.filter((p) => !sigueEnJuego(p.estado)).length;
+  return {
+    piezas: conArchivos.length,
+    enJuego: conArchivos.length - terminadas,
+    // Con el cliente, incluidos los cambios que escribió y no mandó: ver
+    // `esperaAlCliente`.
+    sinRevisar: suyas.filter(esperaAlCliente).length,
+    terminadas,
+    // Una vuelta sin asignar también es algo listo que no le llegó al
+    // cliente: le falta que alguien diga de qué es, y entregarla.
+    sinEntregar:
+      conArchivos.filter(({ id, version }) =>
+        hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
+      ).length + sinAsignar,
+  };
+}
+
+/**
  * Todo lo que hay dentro de una carpeta: sus subcarpetas y sus archivos.
  *
  * Sirve igual para la carpeta de un cliente que para una subcarpeta de cuarto
  * nivel. Lo único que cambia es qué se hereda, y eso llega como parámetro.
+ *
+ * **Lo heredado puede llegar todavía en camino.** Solo hace falta para armar
+ * los renglones, después de leer Drive y la base: la ficha del cliente lo
+ * calcula a la vez que esto, en vez de esperarlo para recién empezar.
  */
 export async function contenidoDe(
   carpetaId: string,
-  heredado: Heredado
+  heredado: Heredado | Promise<Heredado>
 ): Promise<Contenido> {
-  const [carpetas, { archivos, pendientes }] = await Promise.all([
-    subcarpetasDeCarpeta(carpetaId, heredado),
-    archivosDeCarpeta(carpetaId, heredado),
+  const loHeredado = Promise.resolve(heredado);
+  // Si falla, falla adentro de las dos de abajo, que lo esperan; esto evita
+  // que quede un rechazo suelto si las dos fallaron antes por otra cosa.
+  loHeredado.catch(() => undefined);
+
+  const [carpetas, { archivos, pendientes, cuentas }] = await Promise.all([
+    subcarpetasDeCarpeta(carpetaId, loHeredado),
+    archivosDeCarpeta(carpetaId, loHeredado),
   ]);
-  return { carpetas, archivos, pendientes };
+  return {
+    carpetas,
+    archivos,
+    pendientes,
+    resumen: { ...cuentas, subcarpetas: carpetas.length },
+  };
 }
 
 async function subcarpetasDeCarpeta(
   carpetaId: string,
-  heredado: Heredado
+  enCamino: Promise<Heredado>
 ): Promise<NodoCarpeta[]> {
   const carpetas = await subcarpetasDe(carpetaId);
   const ids = carpetas.map((c) => c.id);
@@ -280,11 +339,12 @@ async function subcarpetasDeCarpeta(
   // quien lleva cada carpeta se pedían **adentro** del `map`, o sea un
   // documento por carpeta: en Supabase, dos viajes de red por renglón para
   // dibujar una lista. Los plazos y los responsables ya se pedían así.
-  const [propios, responsables, ajustesDeTodas, nombres] = await Promise.all([
+  const [propios, responsables, ajustesDeTodas, nombres, heredado] = await Promise.all([
     plazosDe(ids),
     responsablesDe(ids),
     ajustesDeVarias(ids),
     nombresDelEquipo(),
+    enCamino,
   ]);
 
   return Promise.all(
@@ -314,10 +374,17 @@ async function subcarpetasDeCarpeta(
       // Cuántas carpetas tiene adentro se pregunta siempre: una carpeta sin
       // archivos pero con subcarpetas no está vacía, y decir «0 piezas» a
       // secas invitaría a pensar que sí.
-      const adentro = await subcarpetasDe(carpeta.id).catch(() => []);
+      //
+      // **Y a la vez que sus piezas.** Las dos salen del mismo listado de
+      // Drive (`subcarpetasDe` filtra el de `listarCarpeta`), así que es un
+      // solo viaje; esperarlas en fila era esperar dos veces lo mismo.
+      const [adentro, trabajos] = await Promise.all([
+        subcarpetasDe(carpeta.id).catch(() => []),
+        // De una carpeta reservada no se cuenta nada: no se revisa.
+        reservada ? null : trabajosDeLaCarpeta(carpeta.id),
+      ]);
 
-      // De una carpeta reservada no se cuenta nada: no se revisa.
-      if (reservada) {
+      if (!trabajos) {
         return {
           ...base,
           piezas: 0,
@@ -329,27 +396,13 @@ async function subcarpetasDeCarpeta(
         };
       }
 
-      const { agrupadas, pendientes } = await trabajosDeLaCarpeta(carpeta.id);
+      const { agrupadas, pendientes } = trabajos;
       const suyasConArchivos = conSusArchivos(carpeta.id, agrupadas);
       const estados = await estadosDe(carpeta.id, suyasConArchivos);
 
-      const suyas = Object.values(estados);
-      const terminadas = suyas.filter((p) => !sigueEnJuego(p.estado)).length;
-
       return {
         ...base,
-        piezas: agrupadas.length,
-        enJuego: agrupadas.length - terminadas,
-        // Con el cliente, incluidos los cambios que escribió y no mandó: ver
-        // `esperaAlCliente`.
-        sinRevisar: suyas.filter(esperaAlCliente).length,
-        terminadas,
-        // Una vuelta sin asignar también es algo listo que no le llegó al
-        // cliente: le falta que alguien diga de qué es, y entregarla.
-        sinEntregar:
-          suyasConArchivos.filter(({ id, version }) =>
-            hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
-          ).length + pendientes.length,
+        ...cuentasDe(suyasConArchivos, estados, pendientes.length),
         subcarpetas: adentro.length,
       };
     })
@@ -358,8 +411,12 @@ async function subcarpetasDeCarpeta(
 
 async function archivosDeCarpeta(
   carpetaId: string,
-  heredado: Heredado
-): Promise<{ archivos: NodoArchivo[]; pendientes: NodoPendiente[] }> {
+  enCamino: Promise<Heredado>
+): Promise<{
+  archivos: NodoArchivo[];
+  pendientes: NodoPendiente[];
+  cuentas: Omit<ResumenDeCarpeta, "subcarpetas">;
+}> {
   const { agrupadas, pendientes: sinAsignar } = await trabajosDeLaCarpeta(carpetaId);
   const pendientes = sinAsignar.map(
     (p): NodoPendiente => ({
@@ -381,7 +438,28 @@ async function archivosDeCarpeta(
   // `estadosDe` primero: si una pieza cambió de nombre, ahí se muda su ficha
   // junto con la fecha, el plazo y el responsable propios. Leídos en paralelo,
   // esta pantalla los mostraría perdidos hasta la próxima vez.
-  const estados = await estadosDe(carpetaId, conArchivos);
+  //
+  // El equipo entero sí va a la vez, de una sola lectura —en vez de un
+  // documento por persona distinta que aparezca en la lista—: no lo toca
+  // ninguna mudanza. Y lo heredado, que puede venir todavía en camino.
+  //
+  // **Las tres de después también salen ya, y se vuelven a pedir después.**
+  // Lo adelantado viaja mientras `estadosDe` trabaja y queda recordado en el
+  // pedido; la pregunta de abajo, que es la que vale, sale de ahí sin viajar.
+  // Si `estadosDe` mudó algo, esa escritura olvidó lo recordado (ver
+  // `recordadaPorPedido`) y la de abajo trae lo de después de la mudanza.
+  for (const adelantada of [
+    publicacionesDe(identidades),
+    plazosDe(identidades),
+    responsablesDe(identidades),
+  ]) {
+    adelantada.catch(() => undefined);
+  }
+  const [estados, delEquipo, heredado] = await Promise.all([
+    estadosDe(carpetaId, conArchivos),
+    nombresDelEquipo(),
+    enCamino,
+  ]);
   const [dias, propios, responsables, escondidos] = await Promise.all([
     publicacionesDe(identidades),
     plazosDe(identidades),
@@ -389,9 +467,6 @@ async function archivosDeCarpeta(
     escondidosEntre(agrupadas.flatMap((p) => p.versiones.map((v) => v.archivo.id))),
   ]);
 
-  // El equipo entero de una sola lectura, en vez de un documento por persona
-  // distinta que aparezca en la lista.
-  const delEquipo = await nombresDelEquipo();
   const nombres = new Map<string, string | null>(
     [...new Set(Object.values(responsables))]
       .filter((id): id is string => Boolean(id))
@@ -472,5 +547,5 @@ async function archivosDeCarpeta(
     };
   });
 
-  return { archivos, pendientes };
+  return { archivos, pendientes, cuentas: cuentasDe(conArchivos, estados, sinAsignar.length) };
 }

@@ -22,6 +22,14 @@ export async function responsablesDe(
   return almacen.leerVarios(ids);
 }
 
+/**
+ * Todo lo puesto a mano, de una sola lectura. Se pregunta igual que
+ * `responsableDe`: `null` es «nadie» y la ausencia es «hereda».
+ */
+export async function todosLosResponsables(): Promise<Record<string, string | null>> {
+  return almacen.leerTodos();
+}
+
 export async function responsableDe(id: string): Promise<string | null | undefined> {
   return almacen.leerUno(id);
 }

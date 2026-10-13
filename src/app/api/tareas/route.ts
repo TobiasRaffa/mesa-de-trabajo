@@ -20,6 +20,7 @@ import { revisarPlazosDe } from "@/admin/datos/tablero";
 import { supabaseConfigurado } from "@/lib/almacen";
 import { respaldar } from "@/lib/almacen/respaldo";
 import { clientePorId, clientesHabilitados } from "@/lib/clientes";
+import { enUnPedido } from "@/lib/porPedido";
 import { esLaTarea } from "@/lib/tareas";
 
 const noEncontrado = () => new Response("No encontrado", { status: 404 });
@@ -50,6 +51,8 @@ export async function POST(pedido: Request) {
   const cliente = await clientePorId(clienteId);
   if (!cliente || !cliente.habilitado) return noEncontrado();
 
-  await revisarPlazosDe(cliente);
+  // Con su propia memoria: recorrer las carpetas del cliente lee las mismas
+  // colecciones una vez por carpeta (ver `enUnPedido`).
+  await enUnPedido(() => revisarPlazosDe(cliente));
   return Response.json({ listo: true });
 }

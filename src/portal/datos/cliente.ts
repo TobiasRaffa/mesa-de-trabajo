@@ -17,12 +17,13 @@
 // lleva el navegador hasta que exista dónde guardarlo de verdad.
 
 import {
-  ajustesDe,
-  escondidosEntre,
   esCarpetaDeEntregas,
-  soloLoVisible,
+  esCarpetaDeFacturas,
+  lectorDeAjustes,
+  type AjustesDeCarpeta,
   type Vista,
 } from "@/lib/ajustes";
+import { comoFirmaElEquipo } from "@/lib/equipo";
 import { estadosDe, type EstadoDePieza } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
@@ -31,7 +32,7 @@ import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
 import { RONDAS_INCLUIDAS_POR_DEFECTO } from "@/dominio/pieza";
 import { clientePorId } from "@/lib/clientes";
 import { calcularVencimiento } from "@/lib/fechas";
-import { plazoDe, plazoQueCorre, plazosDe } from "@/lib/plazos";
+import { plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 
 /** Una vuelta anterior de la misma pieza. */
@@ -142,6 +143,26 @@ const MOSTRABLES = /^(image\/|application\/pdf$)/;
 const HONDURA = 6;
 
 /**
+ * Lo que se pregunta **de cada carpeta y de cada archivo**, leído una sola vez.
+ *
+ * Los ajustes —qué está escondido, qué vista tiene— y los plazos puestos a
+ * mano se pedían por carpeta, y algunos por cada hija de cada carpeta: el
+ * portal de un cliente con diez carpetas eran decenas de lecturas enteras de
+ * las mismas dos colecciones. Se leen una vez, arriba, y se preguntan acá.
+ */
+type Lecturas = {
+  ajustes: (id: string) => AjustesDeCarpeta;
+  plazos: Record<string, number>;
+};
+
+/**
+ * Lo que el cliente puede ver, sea carpeta o archivo: ni lo escondido ni
+ * «Facturas». Es la regla de `soloLoVisible`, preguntada a lo ya leído.
+ */
+const visibles = <T extends { id: string; name?: string }>(cosas: T[], l: Lecturas): T[] =>
+  cosas.filter((c) => l.ajustes(c.id).visible && !(c.name && esCarpetaDeFacturas(c.name)));
+
+/**
  * Todas las carpetas visibles que cuelgan de una, a cualquier profundidad.
  *
  * **El cliente ve todo lo que la agencia dejó visible**, esté donde esté. Antes
@@ -167,7 +188,8 @@ async function carpetasVisiblesBajo(
   camino: string[],
   hondura: number,
   ancestros: string[],
-  diasHeredados: number | undefined
+  diasHeredados: number | undefined,
+  lecturas: Lecturas
 ): Promise<
   Array<{
     id: string;
@@ -180,18 +202,19 @@ async function carpetasVisiblesBajo(
 > {
   if (hondura >= HONDURA) return [];
 
-  const hijas = await soloLoVisible(await subcarpetasDe(raiz));
+  const hijas = visibles(await subcarpetasDe(raiz), lecturas);
 
   const salida = await Promise.all(
     hijas.map(async (hija) => {
       const suCamino = [...camino, hija.name];
-      const dias = (await plazoDe(hija.id)) ?? diasHeredados;
+      const dias = lecturas.plazos[hija.id] ?? diasHeredados;
       const nietas = await carpetasVisiblesBajo(
         hija.id,
         suCamino,
         hondura + 1,
         [...ancestros, hija.id],
-        dias
+        dias,
+        lecturas
       ).catch(
         // Una subcarpeta que Drive no contesta no puede tumbar la pantalla
         // entera: se pierde esa rama, no el portal.
@@ -215,7 +238,21 @@ export async function portalDelCliente(
   /** Si viene, se muestra esa carpeta y lo que cuelgue de ella: es su link. */
   soloEsta?: string
 ): Promise<PortalDeCliente> {
-  const cliente = await datosDeCarpeta(raiz);
+  // **Lo que no depende de nada sale junto.** La carpeta del cliente, su
+  // ficha, los ajustes y los plazos se pedían uno detrás del otro, y los dos
+  // últimos además una vez por carpeta más abajo.
+  const [cliente, laFicha, ajustes, plazos] = await Promise.all([
+    datosDeCarpeta(raiz),
+    clientePorId(raiz),
+    lectorDeAjustes(),
+    todosLosPlazos(),
+  ]);
+  const lecturas: Lecturas = { ajustes, plazos };
+
+  // Cómo firma el equipo en Drive, para no copiarle al cliente lo que escribió
+  // el equipo. Se lee una vez, la primera que haga falta, y no una por carpeta.
+  let firmas: Promise<string[]> | null = null;
+  const lasFirmas = () => (firmas ??= comoFirmaElEquipo());
 
   /**
    * Si a este cliente se le muestran los links a Drive.
@@ -229,11 +266,11 @@ export async function portalDelCliente(
    * pasan por nuestro servidor. Esto es para los clientes a los que la agencia
    * además les compartió la carpeta, que es algo que pasa afuera de acá.
    */
-  const conDrive = (await clientePorId(raiz))?.verEnDrive ?? false;
+  const conDrive = laFicha?.verEnDrive ?? false;
   const siDrive = (url?: string) => (conDrive ? url : undefined);
 
-  const diasDelCliente = await plazoDe(raiz);
-  const todas = await carpetasVisiblesBajo(raiz, [], 0, [], diasDelCliente);
+  const diasDelCliente = plazos[raiz];
+  const todas = await carpetasVisiblesBajo(raiz, [], 0, [], diasDelCliente, lecturas);
 
   // El link de una carpeta muestra esa y lo que tenga adentro, no el resto.
   // Por id y no por nombre: ver `carpetasVisiblesBajo`.
@@ -260,7 +297,7 @@ export async function portalDelCliente(
   // suma de todas.
   const carpetas = await Promise.all(
     aMirar.map(async (carpeta): Promise<CarpetaDeTrabajo> => {
-      const { vista } = await ajustesDe(carpeta.id);
+      const { vista } = ajustes(carpeta.id);
 
       // Incluye las que ya se mudaron a «Entregas finales» —con el botón de la
       // ventana del trabajo, o al aprobar en las piezas viejas—: pasarla a
@@ -285,15 +322,20 @@ export async function portalDelCliente(
       const identidades = conArchivos.map((p) => p.id);
       const entregas = esCarpetaDeEntregas(carpeta.name);
 
-      const [dias, deLaBase, propios, escondidos] = await Promise.all([
+      const [dias, deLaBase] = await Promise.all([
         publicacionesDe(identidades),
         estadosDe(carpeta.id, conArchivos),
-        plazosDe(identidades),
-        // Un archivo se puede apagar solo, sin apagar su carpeta. Se filtra
-        // abajo y además no se sirve: la pantalla no es el permiso, pero
-        // tampoco puede ofrecer algo que después va a dar «no encontrado».
-        escondidosEntre(todos.map((a) => a.id)),
       ]);
+      // Los plazos propios de cada pieza, de lo leído arriba. Se leían a la vez
+      // que `estadosDe`, o sea antes de cualquier mudanza que hiciera: leídos
+      // arriba es la misma foto.
+      const propios = plazos;
+      // Un archivo se puede apagar solo, sin apagar su carpeta. Se filtra
+      // abajo y además no se sirve: la pantalla no es el permiso, pero
+      // tampoco puede ofrecer algo que después va a dar «no encontrado».
+      const escondidos = new Set(
+        todos.filter((a) => !ajustes(a.id).visible).map((a) => a.id)
+      );
 
       // **Lo que el cliente escribió encima del archivo, en Drive, es un
       // pedido suyo igual.** Entra a su lista de cambios con la hoja adelante,
@@ -307,7 +349,8 @@ export async function portalDelCliente(
           // encima de la V1 no puede desaparecer porque se subió la V2.
           archivos: pieza.versiones.map((v) => ({ id: v.archivo.id, version: v.numero })),
         })),
-        deLaBase
+        deLaBase,
+        lasFirmas
       );
 
       // En «Entregas finales» todo está aprobado por definición: llegó ahí

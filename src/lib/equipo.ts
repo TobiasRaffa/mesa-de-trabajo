@@ -17,6 +17,7 @@
 
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 import {
   esAlcance,
   esRol,
@@ -211,7 +212,11 @@ function completarGuardada(p: Guardada): Guardada {
   };
 }
 
-const almacen = coleccion<Guardada>("equipo", esPersona);
+// **Recordada por pedido.** Quién entró, quién lleva cada carpeta y cómo firma
+// el equipo en Drive salen de acá, y se preguntaban una vez por renglón. Toda
+// escritura la olvida sola (ver `recordadaPorPedido`): dar de alta, cambiar un
+// rol o sacar a alguien se ve en la lectura siguiente del mismo pedido.
+const almacen = recordadaPorPedido(coleccion<Guardada>("equipo", esPersona), "equipo");
 
 export async function elEquipo(): Promise<Persona[]> {
   // El orden es el de alta, que es el que espera quien la cargó.

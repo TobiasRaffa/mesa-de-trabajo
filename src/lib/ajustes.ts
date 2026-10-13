@@ -28,6 +28,7 @@
 
 import { randomBytes } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 
 export type Vista = "lista" | "calendario";
 
@@ -96,7 +97,14 @@ function esAjuste(v: unknown): v is AjustesDeCarpeta {
   return Boolean(v) && typeof v === "object";
 }
 
-const almacen = coleccion<Record<string, unknown>>("ajustes", esAjuste);
+// **Recordada por pedido.** El árbol, el tablero, el portal y cada pedido de
+// una miniatura leen los ajustes enteros —qué está escondido, qué vista tiene
+// cada carpeta— una vez por carpeta o por escalón del camino. Escribir los
+// olvida solo: ver `recordadaPorPedido`.
+const almacen = recordadaPorPedido(
+  coleccion<Record<string, unknown>>("ajustes", esAjuste),
+  "ajustes"
+);
 
 function normalizar(v: Record<string, unknown> | undefined): AjustesDeCarpeta {
   if (!v) return POR_OMISION;
@@ -121,8 +129,21 @@ export async function ajustesDe(carpetaId: string): Promise<AjustesDeCarpeta> {
 export async function ajustesDeVarias(
   ids: string[]
 ): Promise<Record<string, AjustesDeCarpeta>> {
+  const de = await lectorDeAjustes();
+  return Object.fromEntries(ids.map((id) => [id, de(id)]));
+}
+
+/**
+ * Los ajustes de **cualquier** carpeta o archivo, de una sola lectura.
+ *
+ * Para quien todavía no sabe por cuáles va a preguntar: el tablero baja por
+ * las carpetas y el permiso sube por el camino, y los dos preguntaban escalón
+ * por escalón —una lectura entera de la colección por cada uno—. Se lee una
+ * vez arriba y se pregunta abajo.
+ */
+export async function lectorDeAjustes(): Promise<(id: string) => AjustesDeCarpeta> {
   const guardados = await almacen.todo();
-  return Object.fromEntries(ids.map((id) => [id, normalizar(guardados[id])]));
+  return (id) => normalizar(guardados[id]);
 }
 
 /**
@@ -201,8 +222,8 @@ export async function linkDeCarpeta(carpetaId: string): Promise<string> {
  * «¿está este?» una vez por cada cosa que se dibuja.
  */
 export async function escondidosEntre(ids: string[]): Promise<Set<string>> {
-  const guardados = await almacen.todo();
-  return new Set(ids.filter((id) => !normalizar(guardados[id]).visible));
+  const de = await lectorDeAjustes();
+  return new Set(ids.filter((id) => !de(id).visible));
 }
 
 /**

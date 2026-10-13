@@ -128,6 +128,32 @@ export function Campana({ avisos, yo }: { avisos: AvisoMio[]; yo?: string }) {
 }
 
 /**
+ * La campana mientras llegan los avisos.
+ *
+ * **El tablero no espera a la bandeja para dibujarse.** La campana se arma
+ * aparte y llega cuando llega; mientras, queda esto en su lugar —el mismo
+ * botón, quieto y sin número— para que el encabezado no salte cuando aparece.
+ * No se puede tocar: abrirla vacía diría «Todavía no pasó nada», que puede ser
+ * mentira.
+ */
+export function CampanaQuieta() {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        disabled
+        aria-label="Notificaciones"
+        title="Notificaciones"
+        className="inline-flex min-h-toque items-center gap-1.5 rounded-full border-2 border-linea px-3
+                   text-menudo font-extrabold text-apagado opacity-60"
+      >
+        <IconoCampana />
+      </button>
+    </div>
+  );
+}
+
+/**
  * Lo desplegado.
  *
  * **Es un componente aparte porque dice ser un diálogo.** Lo era de nombre

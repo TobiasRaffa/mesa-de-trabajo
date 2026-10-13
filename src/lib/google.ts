@@ -300,20 +300,25 @@ export type CarpetaDrive = {
  * Las carpetas de trabajo que hay adentro de la del cliente.
  *
  * Es la lista que la agencia arma en Drive —«Logos», «Calendario septiembre»,
- * «Banners»— y que después elige mostrar o no. Se filtra por tipo del lado de
- * Google y no acá: traer los archivos para descartarlos sería pedir de más.
+ * «Banners»— y que después elige mostrar o no.
+ *
+ * **Sale del mismo listado que los archivos, filtrado acá.** Se le pedía a
+ * Google aparte, con el tipo en la consulta, para no traer archivos de más.
+ * Pero casi siempre que se pregunta por las subcarpetas de algo se pregunta
+ * también por sus archivos —el árbol, el tablero y el portal cuentan las dos
+ * cosas de cada carpeta—, y eran dos viajes a Drive por carpeta donde alcanza
+ * con uno. Con el listado recordado, la segunda pregunta no cuesta nada. El
+ * orden es el mismo: los dos se piden por nombre.
  */
 export async function subcarpetasDe(folderId: string): Promise<CarpetaDrive[]> {
-  return conMemoria(`sub:${folderId}`, () => pedirSubcarpetas(folderId));
-}
-
-async function pedirSubcarpetas(folderId: string): Promise<CarpetaDrive[]> {
-  const q = encodeURIComponent(
-    `'${folderId}' in parents and mimeType = '${CARPETA}' and trashed=false`
-  );
-  const fields = encodeURIComponent("nextPageToken,files(id,name,webViewLink,modifiedTime)");
-  const url = `${DRIVE}/files?q=${q}&fields=${fields}&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-  return todasLasPaginas<CarpetaDrive>(url);
+  return (await listarCarpeta(folderId))
+    .filter((f) => f.mimeType === CARPETA)
+    .map((f) => ({
+      id: f.id,
+      name: f.name,
+      webViewLink: f.webViewLink,
+      modifiedTime: f.modifiedTime,
+    }));
 }
 
 /**

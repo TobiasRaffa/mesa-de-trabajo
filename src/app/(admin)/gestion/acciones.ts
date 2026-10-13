@@ -55,9 +55,6 @@ import {
 } from "@/lib/clientes";
 import {
   agregarMensaje,
-  hayAnteriores,
-  leerConversacion,
-  leerConversacionEntera,
   LARGO_MAXIMO,
   anotarHito,
   marcarLeido,
@@ -106,13 +103,16 @@ import {
   type Alcance,
   type Seccion,
 } from "@/dominio/roles";
+import { contenidoDe, heredadoDelCliente } from "@/admin/datos/arbol";
 import {
-  contenidoDe,
-  heredadoDelCliente,
-  type Contenido,
-} from "@/admin/datos/arbol";
-import { historiaConComentariosDeCarpeta } from "@/admin/datos/carpetas";
-import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
+  contenidoDeMiCarpeta,
+  conversacionDeMiCliente,
+  historiaDeLaCarpeta,
+  type Abierta as LaAbierta,
+  type Charla,
+  type Historia,
+} from "@/admin/datos/lecturas";
+import { enUnPedido } from "@/lib/porPedido";
 import { marcarVistos } from "@/lib/avisos";
 import {
   cambiarPersona,
@@ -400,8 +400,11 @@ export async function pedirLinkDeCarpeta(carpetaId: string): Promise<
     return { ok: false, motivo: "Esa carpeta no está adentro de la de un cliente." };
   }
   try {
+    // **Sin volver a dibujar gestión entera.** El link lo muestra la propia
+    // configuración de la carpeta con lo que contesta esto, y ninguna pantalla
+    // del servidor lo dibuja: re-renderizar todo el layout era pagar un
+    // árbol entero de lecturas para no cambiar nada de lo que se ve.
     const token = await linkDeCarpeta(carpetaId);
-    revalidatePath("/gestion", "layout");
     return { ok: true, token };
   } catch {
     return { ok: false, motivo: "No pude generar el link." };
@@ -595,7 +598,21 @@ export async function entregarCarpeta(
   | { ok: false; motivo: string }
 > {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
+  return enUnPedido(() => entregarLaCarpeta(carpetaId, soloEsta, dias));
+}
+
+async function entregarLaCarpeta(
+  carpetaId: string,
+  soloEsta: string | undefined,
+  dias: number | undefined
+): Promise<
+  | { ok: true; entregadas: number; avisar: ParaAvisar | null }
+  | { ok: false; motivo: string }
+> {
+  // **De qué cliente es, una sola vez.** Se preguntaba al entrar —«¿es mía?»—
+  // y otra vez al final para avisar, que es la misma pregunta.
+  const cliente = await clienteDeMiCarpeta(carpetaId);
+  if (!cliente) {
     return { ok: false, motivo: "Esa carpeta no existe." };
   }
 
@@ -643,13 +660,14 @@ export async function entregarCarpeta(
   // devolvió una pieza mientras se armaba la tanda, la carrera no pisa su
   // decisión. La versión de Drive —`versionDe`— y la fecha de entrega son datos
   // estables que se leyeron antes y valen como constantes adentro.
-  let cuantas = 0;
+  //
+  // **Todas a la vez.** Cada pieza es un documento aparte y ninguna mira a otra,
+  // así que entregarlas en fila era sumar los viajes a la base de cada una.
+  // Entregar de a una: el resto de la carpeta se queda donde está.
+  const aEntregar = Object.keys(estados).filter((id) => !soloEsta || id === soloEsta);
 
-  for (const id of Object.keys(estados)) {
-    // Entregar de a una: el resto de la carpeta se queda donde está.
-    if (soloEsta && id !== soloEsta) continue;
-
-    const cambio = await cambiarPieza<string>(carpetaId, id, (guardada) => {
+  const hechos = await Promise.all(aEntregar.map((id) =>
+    cambiarPieza<string>(carpetaId, id, (guardada) => {
       // **Entregar la tanda no arrastra lo que no tiene nada nuevo.** Una pieza
       // que el cliente devolvió con cambios está de nuestro lado, pero hasta
       // que no aparezca la vuelta nueva entregarla le manda el mismo archivo
@@ -704,10 +722,9 @@ export async function entregarCarpeta(
             : undefined
         ),
       };
-    });
-
-    if ("pieza" in cambio) cuantas += 1;
-  }
+    })
+  ));
+  const cuantas = hechos.filter((cambio) => "pieza" in cambio).length;
 
   if (cuantas === 0) {
     return {
@@ -719,47 +736,55 @@ export async function entregarCarpeta(
   }
 
   // El aviso va después de guardar: si el correo falla, la entrega vale igual.
-  const cliente = await clienteDeMiCarpeta(carpetaId);
-  let paraAvisar: ParaAvisar | null = null;
+  //
+  // **El plazo que de verdad corre para lo que se entregó.** Entregando una
+  // pieza sola se pasaba el de la carpeta: si esa pieza tiene el suyo propio
+  // —dos días donde la carpeta tiene siete— el mensaje que se le copia al
+  // cliente le prometía siete, y lo que se guardó en la pieza eran dos. El
+  // plazo se hereda escalón por escalón, así que hay que preguntar desde el
+  // nivel donde se entregó. Los tres escalones salen juntos, mientras se avisa:
+  // ninguno depende de los otros ni del aviso.
+  const losPlazos = Promise.all([
+    plazoDe(soloEsta ?? carpetaId),
+    soloEsta ? plazoDe(carpetaId) : undefined,
+    plazoDe(cliente.id),
+  ]);
+  // Se la espera más abajo; si falla antes, que no quede un rechazo suelto.
+  losPlazos.catch(() => undefined);
 
-  if (cliente) {
-    let nombre = "una carpeta";
-    try {
-      nombre = (await datosDeCarpeta(carpetaId)).name;
-    } catch {}
-    await avisar({
+  let nombre = "una carpeta";
+  try {
+    nombre = (await datosDeCarpeta(carpetaId)).name;
+  } catch {}
+
+  // El aviso y la línea en la conversación, a la vez: son dos lugares
+  // distintos y ninguno espera al otro. Se espera a los dos antes de seguir,
+  // y si uno falla se cuenta igual que cuando iban en fila.
+  const anotados = await Promise.allSettled([
+    avisar({
       clase: "entregamos",
       clienteId: cliente.id,
       cliente: cliente.nombre,
       carpetaId,
       carpeta: nombre,
       detalle: `${cuantas} ${cuantas === 1 ? "pieza" : "piezas"}`,
-    });
-
+    }),
     // Queda anotado en la conversación, que es donde el cliente después
     // pregunta «¿esto cuándo me lo mandaron?».
-    await anotarHito(
+    anotarHito(
       cliente.id,
       `Se ${cuantas === 1 ? "entregó 1 pieza" : `entregaron ${cuantas} piezas`} en ${nombre}.`
-    );
+    ),
+  ]);
+  for (const r of anotados) if (r.status === "rejected") throw r.reason;
 
-    paraAvisar = {
-      carpeta: nombre,
-      // **El plazo que de verdad corre para lo que se entregó.** Entregando
-      // una pieza sola se pasaba el de la carpeta: si esa pieza tiene el suyo
-      // propio —dos días donde la carpeta tiene siete— el mensaje que se le
-      // copia al cliente le prometía siete, y lo que se guardó en la pieza
-      // eran dos. El plazo se hereda escalón por escalón, así que hay que
-      // preguntar desde el nivel donde se entregó.
-      dias: plazoQueCorre(
-        await plazoDe(soloEsta ?? carpetaId),
-        soloEsta ? await plazoDe(carpetaId) : undefined,
-        await plazoDe(cliente.id)
-      ),
-      token: cliente.token,
-      telefono: cliente.telefono,
-    };
-  }
+  const [propio, deLaCarpeta, delCliente] = await losPlazos;
+  const paraAvisar: ParaAvisar = {
+    carpeta: nombre,
+    dias: plazoQueCorre(propio, deLaCarpeta, delCliente),
+    token: cliente.token,
+    telefono: cliente.telefono,
+  };
 
   revalidatePath("/gestion", "layout");
   return { ok: true, entregadas: cuantas, avisar: paraAvisar };
@@ -870,117 +895,119 @@ export async function reabrirPieza(
   piezaId: string
 ): Promise<ResultadoDePieza> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  const cual = await laPieza(carpetaId, piezaId);
-  if (typeof cual === "string") return porQueNo(cual);
+  return enUnPedido(async () => {
+    const cual = await laPieza(carpetaId, piezaId);
+    if (typeof cual === "string") return porQueNo(cual);
 
-  const firma = await firmaDeAgencia();
-  const estabaEnFinales = cual.estado.mudada;
-  const archivoEnFinales = cual.estado.archivoMudado ?? cual.archivoActual;
-  const cliente = cual.cliente;
+    const firma = await firmaDeAgencia();
+    const estabaEnFinales = cual.estado.mudada;
+    const archivoEnFinales = cual.estado.archivoMudado ?? cual.archivoActual;
+    const cliente = cual.cliente;
 
-  /** Si el archivo volvió a su carpeta por esta acción. */
-  let devolvimos = false;
-  /** Por qué no volvió, si es algo que reintentar no arregla. */
-  let noVolvio: string | null = null;
+    /** Si el archivo volvió a su carpeta por esta acción. */
+    let devolvimos = false;
+    /** Por qué no volvió, si es algo que reintentar no arregla. */
+    let noVolvio: string | null = null;
 
-  if (estabaEnFinales) {
-    const vuelta = await devolverDesdeFinales(cliente.id, archivoEnFinales, carpetaId);
-    if (vuelta.movida) {
-      devolvimos = true;
-    } else if (vuelta.permanente) {
-      noVolvio = vuelta.motivo;
-    } else {
-      await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
-        commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
-      }));
-      revalidatePath("/gestion", "layout");
-      return {
-        ok: false,
-        motivo: `No se pudo sacar de «Entregas finales» (${vuelta.motivo}). La pieza sigue aprobada.`,
-      };
-    }
-  }
-
-  // La reapertura se aplica **sobre el estado que hay ahora, con `cambiar`**:
-  // si el cliente estaba aprobando o pidiendo cambios en el mismo instante, la
-  // carrera no borra la decisión de nadie.
-  //
-  // `seguiaMudada` es lo que vio la última corrida, para el camino de vuelta:
-  // `cambiar` puede correr esto más de una vez.
-  let seguiaMudada = false;
-  const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
-    seguiaMudada = actual.mudada;
-    // **Si alguien la movió de lugar mientras tanto, no se sigue.** Lo que se
-    // hizo con Drive arriba se decidió con lo que había antes; anotar encima
-    // «mudada: false» de una pieza que otra pestaña acaba de pasar a finales
-    // deja a Drive y a la aplicación diciendo cosas distintas.
-    if (actual.mudada !== estabaEnFinales) return { abort: CAMBIO_MIENTRAS_TANTO };
-    const r = aplicar(
-      {
-        estado: actual.estado,
-        ronda: actual.ronda,
-        rondasIncluidas: RONDAS_INCLUIDAS,
-        rondasExtra: actual.rondasExtra,
-      },
-      { tipo: "reabrir", por: firma }
-    );
-    if (!r.ok) return { abort: r.motivo };
-    let devuelta = actual;
     if (estabaEnFinales) {
-      // Deja de figurar en finales en los dos casos: si volvió, porque volvió;
-      // si no se pudo, porque el archivo ya no está ahí (o no hay «ahí»), y
-      // dejarla marcada la escondía del portal.
-      const fuera = { ...actual, mudada: false, archivoMudado: undefined };
-      devuelta = noVolvio
-        ? anotar(fuera, "no_se_pudo_devolver", "La aplicación", noVolvio)
-        : anotar(fuera, "devuelta_a_su_carpeta", "La aplicación");
-    }
-    return {
-      commit: anotar(
-        {
-          ...devuelta,
-          estado: r.pieza.estado,
-          // **El plazo del cliente vuelve a correr desde hoy.** Con la fecha
-          // de la entrega original quedaba vencida en el acto.
-          entregadaEl: new Date().toISOString(),
-        },
-        "reabierta_por_agencia",
-        firma
-      ),
-    };
-  });
-
-  if ("abort" in cambio) {
-    // No se pudo reabrir: si el archivo había vuelto por esta acción, vuelve a
-    // finales, para que Drive y la aplicación sigan diciendo lo mismo. **Solo
-    // si la base todavía la tiene en finales** y no fue porque alguien la
-    // cambió mientras tanto: en ese caso quien la cambió ya decidió dónde va.
-    if (devolvimos && cambio.abort !== CAMBIO_MIENTRAS_TANTO && seguiaMudada) {
-      const deVuelta = await moverAFinales(cliente.id, archivoEnFinales, carpetaId);
-      // **Si tampoco puede volver, que quede escrito.** La pieza sigue anotada
-      // en «Entregas finales» y el archivo quedó en su carpeta: Drive y la
-      // aplicación dicen cosas distintas, y sin una línea en la historia nadie
-      // sabría por qué.
-      if (!deVuelta.movida) {
+      const vuelta = await devolverDesdeFinales(cliente.id, archivoEnFinales, carpetaId);
+      if (vuelta.movida) {
+        devolvimos = true;
+      } else if (vuelta.permanente) {
+        noVolvio = vuelta.motivo;
+      } else {
         await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
-          commit: anotar(actual, "no_se_pudo_mover", "La aplicación", deVuelta.motivo),
+          commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
         }));
         revalidatePath("/gestion", "layout");
+        return {
+          ok: false,
+          motivo: `No se pudo sacar de «Entregas finales» (${vuelta.motivo}). La pieza sigue aprobada.`,
+        };
       }
     }
-    return { ok: false, motivo: cambio.abort };
-  }
 
-  revalidatePath("/gestion", "layout");
-  if (noVolvio) {
-    return {
-      ok: true,
-      motivo:
-        `La pieza volvió a manos del cliente, pero el archivo no se movió: ${noVolvio} ` +
-        "Fijate en Drive que esté en su carpeta.",
-    };
-  }
-  return { ok: true, motivo: "La pieza volvió a manos del cliente." };
+    // La reapertura se aplica **sobre el estado que hay ahora, con `cambiar`**:
+    // si el cliente estaba aprobando o pidiendo cambios en el mismo instante, la
+    // carrera no borra la decisión de nadie.
+    //
+    // `seguiaMudada` es lo que vio la última corrida, para el camino de vuelta:
+    // `cambiar` puede correr esto más de una vez.
+    let seguiaMudada = false;
+    const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+      seguiaMudada = actual.mudada;
+      // **Si alguien la movió de lugar mientras tanto, no se sigue.** Lo que se
+      // hizo con Drive arriba se decidió con lo que había antes; anotar encima
+      // «mudada: false» de una pieza que otra pestaña acaba de pasar a finales
+      // deja a Drive y a la aplicación diciendo cosas distintas.
+      if (actual.mudada !== estabaEnFinales) return { abort: CAMBIO_MIENTRAS_TANTO };
+      const r = aplicar(
+        {
+          estado: actual.estado,
+          ronda: actual.ronda,
+          rondasIncluidas: RONDAS_INCLUIDAS,
+          rondasExtra: actual.rondasExtra,
+        },
+        { tipo: "reabrir", por: firma }
+      );
+      if (!r.ok) return { abort: r.motivo };
+      let devuelta = actual;
+      if (estabaEnFinales) {
+        // Deja de figurar en finales en los dos casos: si volvió, porque volvió;
+        // si no se pudo, porque el archivo ya no está ahí (o no hay «ahí»), y
+        // dejarla marcada la escondía del portal.
+        const fuera = { ...actual, mudada: false, archivoMudado: undefined };
+        devuelta = noVolvio
+          ? anotar(fuera, "no_se_pudo_devolver", "La aplicación", noVolvio)
+          : anotar(fuera, "devuelta_a_su_carpeta", "La aplicación");
+      }
+      return {
+        commit: anotar(
+          {
+            ...devuelta,
+            estado: r.pieza.estado,
+            // **El plazo del cliente vuelve a correr desde hoy.** Con la fecha
+            // de la entrega original quedaba vencida en el acto.
+            entregadaEl: new Date().toISOString(),
+          },
+          "reabierta_por_agencia",
+          firma
+        ),
+      };
+    });
+
+    if ("abort" in cambio) {
+      // No se pudo reabrir: si el archivo había vuelto por esta acción, vuelve a
+      // finales, para que Drive y la aplicación sigan diciendo lo mismo. **Solo
+      // si la base todavía la tiene en finales** y no fue porque alguien la
+      // cambió mientras tanto: en ese caso quien la cambió ya decidió dónde va.
+      if (devolvimos && cambio.abort !== CAMBIO_MIENTRAS_TANTO && seguiaMudada) {
+        const deVuelta = await moverAFinales(cliente.id, archivoEnFinales, carpetaId);
+        // **Si tampoco puede volver, que quede escrito.** La pieza sigue anotada
+        // en «Entregas finales» y el archivo quedó en su carpeta: Drive y la
+        // aplicación dicen cosas distintas, y sin una línea en la historia nadie
+        // sabría por qué.
+        if (!deVuelta.movida) {
+          await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
+            commit: anotar(actual, "no_se_pudo_mover", "La aplicación", deVuelta.motivo),
+          }));
+          revalidatePath("/gestion", "layout");
+        }
+      }
+      return { ok: false, motivo: cambio.abort };
+    }
+
+    revalidatePath("/gestion", "layout");
+    if (noVolvio) {
+      return {
+        ok: true,
+        motivo:
+          `La pieza volvió a manos del cliente, pero el archivo no se movió: ${noVolvio} ` +
+          "Fijate en Drive que esté en su carpeta.",
+      };
+    }
+    return { ok: true, motivo: "La pieza volvió a manos del cliente." };
+  });
 }
 
 /**
@@ -998,74 +1025,76 @@ export async function pasarAFinales(
   piezaId: string
 ): Promise<ResultadoDePieza> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  const cual = await laPieza(carpetaId, piezaId);
-  if (typeof cual === "string") return porQueNo(cual);
-  if (cual.estado.estado !== "final") {
-    return { ok: false, motivo: "Solo se pasa a entregas finales una pieza aprobada." };
-  }
-
-  const aprobada = archivoAprobado(cual.estado, cual.versiones, cual.archivoActual);
-  if (!aprobada) {
-    return { ok: false, motivo: "No encuentro en la carpeta el archivo de la vuelta aprobada." };
-  }
-  if (cual.estado.mudada && cual.estado.archivoMudado === aprobada) {
-    return { ok: true, motivo: "Ya estaba en entregas finales." };
-  }
-
-  const cliente = cual.cliente;
-
-  // Primero Drive, fuera de la transición: mover un archivo tiene efecto y la
-  // transición puede reintentarse.
-  const mudanza = await moverAFinales(cliente.id, aprobada, carpetaId);
-  if (!mudanza.movida) {
-    await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
-      commit: anotar(actual, "no_se_pudo_mover", "La aplicación", mudanza.motivo),
-    }));
-    revalidatePath("/gestion", "layout");
-    return { ok: false, motivo: mudanza.motivo };
-  }
-
-  // **Se vuelve a mirar el estado adentro de la transición.** Si alguien la
-  // reabrió mientras Drive movía el archivo, no se la marca como entregada: el
-  // archivo vuelve a su carpeta y se avisa. Y si ya estaba anotada (doble clic,
-  // dos pestañas), no se anota dos veces.
-  const anotado = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
-    if (actual.estado !== "final") {
-      return { abort: "La pieza cambió mientras tanto: ya no está aprobada." };
+  return enUnPedido(async () => {
+    const cual = await laPieza(carpetaId, piezaId);
+    if (typeof cual === "string") return porQueNo(cual);
+    if (cual.estado.estado !== "final") {
+      return { ok: false, motivo: "Solo se pasa a entregas finales una pieza aprobada." };
     }
-    if (actual.mudada && actual.archivoMudado === aprobada) return { commit: actual };
-    return {
-      commit: anotar(
-        { ...actual, mudada: true, archivoMudado: aprobada },
-        "movida_a_finales",
-        "La aplicación"
-      ),
-    };
-  });
-  if ("abort" in anotado) {
-    const vuelta = await devolverDesdeFinales(cliente.id, aprobada, carpetaId);
-    // **Si no pudo volver, que se sepa.** La pieza quedó reabierta y el
-    // archivo en «Entregas finales»: el portal no se lo muestra al cliente que
-    // tiene que revisarlo. Sin una línea en la historia y en el mensaje, nadie
-    // se entera hasta que el cliente pregunta.
-    if (!vuelta.movida) {
+
+    const aprobada = archivoAprobado(cual.estado, cual.versiones, cual.archivoActual);
+    if (!aprobada) {
+      return { ok: false, motivo: "No encuentro en la carpeta el archivo de la vuelta aprobada." };
+    }
+    if (cual.estado.mudada && cual.estado.archivoMudado === aprobada) {
+      return { ok: true, motivo: "Ya estaba en entregas finales." };
+    }
+
+    const cliente = cual.cliente;
+
+    // Primero Drive, fuera de la transición: mover un archivo tiene efecto y la
+    // transición puede reintentarse.
+    const mudanza = await moverAFinales(cliente.id, aprobada, carpetaId);
+    if (!mudanza.movida) {
       await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
-        commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
+        commit: anotar(actual, "no_se_pudo_mover", "La aplicación", mudanza.motivo),
       }));
       revalidatePath("/gestion", "layout");
-      return {
-        ok: false,
-        motivo:
-          `${anotado.abort} Y el archivo quedó en «Entregas finales»: no se pudo ` +
-          `devolver a su carpeta (${vuelta.motivo}). Movelo a mano en Drive.`,
-      };
+      return { ok: false, motivo: mudanza.motivo };
     }
-    revalidatePath("/gestion", "layout");
-    return { ok: false, motivo: anotado.abort };
-  }
 
-  revalidatePath("/gestion", "layout");
-  return { ok: true, motivo: "Pasó a entregas finales." };
+    // **Se vuelve a mirar el estado adentro de la transición.** Si alguien la
+    // reabrió mientras Drive movía el archivo, no se la marca como entregada: el
+    // archivo vuelve a su carpeta y se avisa. Y si ya estaba anotada (doble clic,
+    // dos pestañas), no se anota dos veces.
+    const anotado = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+      if (actual.estado !== "final") {
+        return { abort: "La pieza cambió mientras tanto: ya no está aprobada." };
+      }
+      if (actual.mudada && actual.archivoMudado === aprobada) return { commit: actual };
+      return {
+        commit: anotar(
+          { ...actual, mudada: true, archivoMudado: aprobada },
+          "movida_a_finales",
+          "La aplicación"
+        ),
+      };
+    });
+    if ("abort" in anotado) {
+      const vuelta = await devolverDesdeFinales(cliente.id, aprobada, carpetaId);
+      // **Si no pudo volver, que se sepa.** La pieza quedó reabierta y el
+      // archivo en «Entregas finales»: el portal no se lo muestra al cliente que
+      // tiene que revisarlo. Sin una línea en la historia y en el mensaje, nadie
+      // se entera hasta que el cliente pregunta.
+      if (!vuelta.movida) {
+        await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
+          commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
+        }));
+        revalidatePath("/gestion", "layout");
+        return {
+          ok: false,
+          motivo:
+            `${anotado.abort} Y el archivo quedó en «Entregas finales»: no se pudo ` +
+            `devolver a su carpeta (${vuelta.motivo}). Movelo a mano en Drive.`,
+        };
+      }
+      revalidatePath("/gestion", "layout");
+      return { ok: false, motivo: anotado.abort };
+    }
+
+    revalidatePath("/gestion", "layout");
+    return { ok: true, motivo: "Pasó a entregas finales." };
+  });
 }
 
 /**
@@ -1080,36 +1109,38 @@ export async function habilitarExtraDePieza(
   piezaId: string
 ): Promise<ResultadoDePieza> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  const cual = await laPieza(carpetaId, piezaId);
-  if (typeof cual === "string") return porQueNo(cual);
+  return enUnPedido(async () => {
+    const cual = await laPieza(carpetaId, piezaId);
+    if (typeof cual === "string") return porQueNo(cual);
 
-  const firma = await firmaDeAgencia();
+    const firma = await firmaDeAgencia();
 
-  // Sobre el estado que hay ahora, con `cambiar`: habilitar la revisión no
-  // puede pisar lo que el cliente hizo mientras tanto.
-  const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
-    const r = aplicar(
-      {
-        estado: actual.estado,
-        ronda: actual.ronda,
-        rondasIncluidas: RONDAS_INCLUIDAS,
-        rondasExtra: actual.rondasExtra,
-      },
-      { tipo: "habilitar_extra" }
-    );
-    if (!r.ok) return { abort: r.motivo };
-    return {
-      commit: anotar(
-        { ...actual, estado: r.pieza.estado, rondasExtra: r.pieza.rondasExtra },
-        "extra_habilitada",
-        firma
-      ),
-    };
+    // Sobre el estado que hay ahora, con `cambiar`: habilitar la revisión no
+    // puede pisar lo que el cliente hizo mientras tanto.
+    const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+      const r = aplicar(
+        {
+          estado: actual.estado,
+          ronda: actual.ronda,
+          rondasIncluidas: RONDAS_INCLUIDAS,
+          rondasExtra: actual.rondasExtra,
+        },
+        { tipo: "habilitar_extra" }
+      );
+      if (!r.ok) return { abort: r.motivo };
+      return {
+        commit: anotar(
+          { ...actual, estado: r.pieza.estado, rondasExtra: r.pieza.rondasExtra },
+          "extra_habilitada",
+          firma
+        ),
+      };
+    });
+    if ("abort" in cambio) return { ok: false, motivo: cambio.abort };
+
+    revalidatePath("/gestion", "layout");
+    return { ok: true, motivo: "El cliente ya puede pedir los cambios." };
   });
-  if ("abort" in cambio) return { ok: false, motivo: cambio.abort };
-
-  revalidatePath("/gestion", "layout");
-  return { ok: true, motivo: "El cliente ya puede pedir los cambios." };
 }
 
 // ---------------------------------------------------------------------------
@@ -1592,68 +1623,70 @@ export async function unirConLaOtra(
   piezaId: string
 ): Promise<Resultado> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
-    return { ok: false, motivo: "Esa carpeta no es de un cliente." };
-  }
+  return enUnPedido(async () => {
+    if (!(await esCarpetaMia(carpetaId))) {
+      return { ok: false, motivo: "Esa carpeta no es de un cliente." };
+    }
 
-  try {
-    // Por piezasDeLaCarpeta y no por Drive en crudo: una vuelta que se mudó a
-    // «Entregas finales» sigue siendo parte del trabajo, y renombrar sin verla
-    // le daría a otra el número que ya tenía.
-    const agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
-    const suelta = agrupadas.find((p) => `${carpetaId}::${p.base}` === piezaId);
-    if (!suelta) return { ok: false, motivo: "Ese trabajo ya no está." };
+    try {
+      // Por piezasDeLaCarpeta y no por Drive en crudo: una vuelta que se mudó a
+      // «Entregas finales» sigue siendo parte del trabajo, y renombrar sin verla
+      // le daría a otra el número que ya tenía.
+      const agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
+      const suelta = agrupadas.find((p) => `${carpetaId}::${p.base}` === piezaId);
+      if (!suelta) return { ok: false, motivo: "Ese trabajo ya no está." };
 
-    const otras = agrupadas.filter(
-      (p) => p !== suelta && p.titulo.toLowerCase() === suelta.titulo.toLowerCase()
-    );
-    if (otras.length !== 1) {
+      const otras = agrupadas.filter(
+        (p) => p !== suelta && p.titulo.toLowerCase() === suelta.titulo.toLowerCase()
+      );
+      if (otras.length !== 1) {
+        return {
+          ok: false,
+          motivo:
+            otras.length === 0
+              ? "Ya no hay otro trabajo con ese nombre."
+              : "Hay más de dos con ese nombre: renombralos a mano, no puedo adivinar.",
+        };
+      }
+
+      const destino = otras[0];
+
+      // **Cada archivo conserva su número si puede.** Lo natural sería numerarlos
+      // uno atrás del otro desde la última vuelta del destino, y eso renumera: la
+      // V6 que el cliente ya vio en su portal pasaría a ser la V4, sin que nadie
+      // se lo dijera. Solo se cambia el número del que chocaría con uno que ya
+      // existe, que es cuando no hay alternativa.
+      const tomados = new Set(destino.versiones.map((v) => v.numero));
+      let libre = Math.max(...tomados) + 1;
+
+      // **Se anota en la aplicación y no se renombra nada en Drive.** Antes le
+      // ponía la marca de versión a cada archivo, en Drive; desde que las
+      // vueltas se asignan a mano, la marca sola no alcanza —una V2 sin asignar
+      // espera a que alguien diga de qué es—, y lo que decide es la asignación.
+      // Los archivos quedan llamándose como los llamó el equipo.
+      const firma = await firmaDeAgencia();
+      const raices = destino.versiones.map((v) => v.archivo.id);
+      // De la vuelta más vieja a la más nueva, para que el orden se conserve.
+      for (const v of suelta.versiones) {
+        let numero = v.numero;
+        if (tomados.has(numero)) {
+          while (tomados.has(libre)) libre += 1;
+          numero = libre;
+        }
+        tomados.add(numero);
+
+        await asignarVuelta(carpetaId, v.archivo.id, { pieza: destino.base, raices, version: numero }, firma);
+      }
+
+      revalidatePath("/gestion", "layout");
+      return { ok: true };
+    } catch (error) {
       return {
         ok: false,
-        motivo:
-          otras.length === 0
-            ? "Ya no hay otro trabajo con ese nombre."
-            : "Hay más de dos con ese nombre: renombralos a mano, no puedo adivinar.",
+        motivo: error instanceof Error ? error.message : "No pude unirlos.",
       };
     }
-
-    const destino = otras[0];
-
-    // **Cada archivo conserva su número si puede.** Lo natural sería numerarlos
-    // uno atrás del otro desde la última vuelta del destino, y eso renumera: la
-    // V6 que el cliente ya vio en su portal pasaría a ser la V4, sin que nadie
-    // se lo dijera. Solo se cambia el número del que chocaría con uno que ya
-    // existe, que es cuando no hay alternativa.
-    const tomados = new Set(destino.versiones.map((v) => v.numero));
-    let libre = Math.max(...tomados) + 1;
-
-    // **Se anota en la aplicación y no se renombra nada en Drive.** Antes le
-    // ponía la marca de versión a cada archivo, en Drive; desde que las
-    // vueltas se asignan a mano, la marca sola no alcanza —una V2 sin asignar
-    // espera a que alguien diga de qué es—, y lo que decide es la asignación.
-    // Los archivos quedan llamándose como los llamó el equipo.
-    const firma = await firmaDeAgencia();
-    const raices = destino.versiones.map((v) => v.archivo.id);
-    // De la vuelta más vieja a la más nueva, para que el orden se conserve.
-    for (const v of suelta.versiones) {
-      let numero = v.numero;
-      if (tomados.has(numero)) {
-        while (tomados.has(libre)) libre += 1;
-        numero = libre;
-      }
-      tomados.add(numero);
-
-      await asignarVuelta(carpetaId, v.archivo.id, { pieza: destino.base, raices, version: numero }, firma);
-    }
-
-    revalidatePath("/gestion", "layout");
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      motivo: error instanceof Error ? error.message : "No pude unirlos.",
-    };
-  }
+  });
 }
 
 /**
@@ -1674,53 +1707,55 @@ export async function asignarVueltaDeCarpeta(
   destino: string | null
 ): Promise<Resultado> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
-    return { ok: false, motivo: "Esa carpeta no es de un cliente." };
-  }
+  return enUnPedido(async () => {
+    if (!(await esCarpetaMia(carpetaId))) {
+      return { ok: false, motivo: "Esa carpeta no es de un cliente." };
+    }
 
-  let trabajos;
-  try {
-    trabajos = await trabajosDeLaCarpeta(carpetaId);
-  } catch {
-    return { ok: false, motivo: "No pude leer la carpeta en Drive." };
-  }
+    let trabajos;
+    try {
+      trabajos = await trabajosDeLaCarpeta(carpetaId);
+    } catch {
+      return { ok: false, motivo: "No pude leer la carpeta en Drive." };
+    }
 
-  const pendiente = trabajos.pendientes.find((p) => p.archivo.id === archivoId);
-  if (!pendiente) return { ok: false, motivo: "Ese archivo ya no está esperando." };
+    const pendiente = trabajos.pendientes.find((p) => p.archivo.id === archivoId);
+    if (!pendiente) return { ok: false, motivo: "Ese archivo ya no está esperando." };
 
-  const firma = await firmaDeAgencia();
-  if (destino === null) {
-    await asignarVuelta(carpetaId, archivoId, { pieza: null }, firma);
+    const firma = await firmaDeAgencia();
+    if (destino === null) {
+      await asignarVuelta(carpetaId, archivoId, { pieza: null }, firma);
+      revalidatePath("/gestion", "layout");
+      return { ok: true };
+    }
+
+    const trabajo = trabajos.agrupadas.find((p) => `${carpetaId}::${p.base}` === destino);
+    if (!trabajo) return { ok: false, motivo: "Ese trabajo no está en esta carpeta." };
+
+    // **Dos archivos no pueden ser la misma vuelta.** Cuál de los dos vería el
+    // cliente dependería del orden, y eso es lo que esto viene a sacar del
+    // medio. Se dice cuál está, y se arregla renombrando el que corresponda.
+    const choca = trabajo.versiones.find((v) => v.numero === pendiente.numero);
+    if (choca) {
+      return {
+        ok: false,
+        motivo: `«${trabajo.titulo}» ya tiene una V${pendiente.numero}: «${choca.archivo.name}». Si esta es otra vuelta, renombrala con el número que le toca.`,
+      };
+    }
+
+    await asignarVuelta(
+      carpetaId,
+      archivoId,
+      {
+        pieza: trabajo.base,
+        raices: trabajo.versiones.map((v) => v.archivo.id),
+        version: pendiente.numero,
+      },
+      firma
+    );
     revalidatePath("/gestion", "layout");
     return { ok: true };
-  }
-
-  const trabajo = trabajos.agrupadas.find((p) => `${carpetaId}::${p.base}` === destino);
-  if (!trabajo) return { ok: false, motivo: "Ese trabajo no está en esta carpeta." };
-
-  // **Dos archivos no pueden ser la misma vuelta.** Cuál de los dos vería el
-  // cliente dependería del orden, y eso es lo que esto viene a sacar del
-  // medio. Se dice cuál está, y se arregla renombrando el que corresponda.
-  const choca = trabajo.versiones.find((v) => v.numero === pendiente.numero);
-  if (choca) {
-    return {
-      ok: false,
-      motivo: `«${trabajo.titulo}» ya tiene una V${pendiente.numero}: «${choca.archivo.name}». Si esta es otra vuelta, renombrala con el número que le toca.`,
-    };
-  }
-
-  await asignarVuelta(
-    carpetaId,
-    archivoId,
-    {
-      pieza: trabajo.base,
-      raices: trabajo.versiones.map((v) => v.archivo.id),
-      version: pendiente.numero,
-    },
-    firma
-  );
-  revalidatePath("/gestion", "layout");
-  return { ok: true };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1760,45 +1795,41 @@ export async function marcarChatLeido(clienteId: string): Promise<void> {
  * clientes para dibujar una lista cerrada sería pagar por adelantado algo que
  * casi nunca se mira.
  */
-export type Abierta =
-  | { ok: true; contenido: Contenido }
-  | { ok: false; motivo: string };
+export type Abierta = LaAbierta;
 
 export async function abrirCliente(clienteId: string): Promise<Abierta> {
   if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
-  if (!(await esClienteReal(clienteId))) {
-    return { ok: false, motivo: "Ese cliente no existe." };
-  }
-  try {
-    return {
-      ok: true,
-      contenido: await contenidoDe(clienteId, await heredadoDelCliente(clienteId)),
-    };
-  } catch {
-    return { ok: false, motivo: "No pude leer la carpeta en Drive." };
-  }
+  return enUnPedido(async () => {
+    if (!(await esClienteReal(clienteId))) {
+      return { ok: false, motivo: "Ese cliente no existe." };
+    }
+    try {
+      // Lo heredado del cliente sale a la vez que lo de adentro: solo hace
+      // falta al armar los renglones (ver `contenidoDe`).
+      return {
+        ok: true,
+        contenido: await contenidoDe(clienteId, heredadoDelCliente(clienteId)),
+      };
+    } catch {
+      return { ok: false, motivo: "No pude leer la carpeta en Drive." };
+    }
+  });
 }
 
 /**
  * Lo que hay dentro de una carpeta, a cualquier profundidad.
  *
- * `esCarpetaMia` comprueba que la carpeta cuelgue de un cliente: sin
- * eso, cualquiera con una dirección de gestión podría pedir el contenido de
- * una carpeta ajena del Drive del robot.
+ * **El navegador la pide por `/api/gestion/carpeta`**, que no hace fila detrás
+ * de otras acciones (ver `@/admin/datos/lecturas`). Esta queda para quien la
+ * llama desde el servidor, y contesta exactamente lo mismo: es la misma
+ * función, después del mismo cerrojo.
  */
 export async function abrirCarpeta(
   carpetaId: string,
   heredado: { dias: number; responsable: string | null }
 ): Promise<Abierta> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
-    return { ok: false, motivo: "Esa carpeta no existe." };
-  }
-  try {
-    return { ok: true, contenido: await contenidoDe(carpetaId, heredado) };
-  } catch {
-    return { ok: false, motivo: "No pude leer la carpeta en Drive." };
-  }
+  return enUnPedido(() => contenidoDeMiCarpeta(carpetaId, heredado));
 }
 
 /**
@@ -1811,27 +1842,12 @@ export async function abrirCarpeta(
  *
  * Va aparte de `abrirCarpeta` a propósito: eso dibuja el árbol y se pide
  * seguido; esto pregunta además por los comentarios de Drive —una vuelta por
- * pieza— y solo hace falta cuando alguien abre una ventana.
+ * pieza— y solo hace falta cuando alguien abre una ventana. La ventana la pide
+ * por `/api/gestion/historia`, que no hace fila; es la misma función.
  */
-export async function historiaDeCarpeta(
-  carpetaId: string
-): Promise<
-  { ok: true; piezas: PiezaConHistoria[] } | { ok: false; motivo: string }
-> {
+export async function historiaDeCarpeta(carpetaId: string): Promise<Historia> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
-    return { ok: false, motivo: "Esa carpeta no existe." };
-  }
-
-  const cliente = await clienteDeMiCarpeta(carpetaId);
-  if (!cliente) return { ok: false, motivo: "Esa carpeta no es de ningún cliente." };
-
-  try {
-    const historia = await historiaConComentariosDeCarpeta(cliente.id, carpetaId);
-    return { ok: true, piezas: historia };
-  } catch {
-    return { ok: false, motivo: "No pude leer la carpeta en Drive." };
-  }
+  return enUnPedido(() => historiaDeLaCarpeta(carpetaId));
 }
 
 /**
@@ -1865,8 +1881,11 @@ export async function cambiarVisibilidad(
 /**
  * Los mensajes de un cliente, para la app de gestión.
  *
- * La ruta `/api/conversacion` es del portal y pide su galleta. Acá se lee por
- * acción: es el otro lado del mostrador y no tiene esa sesión.
+ * La ruta `/api/conversacion` es del portal y pide su galleta. El chat de
+ * gestión pregunta por `/api/gestion/chat`, que es esta misma lectura con la
+ * sesión de la agencia y sin hacer fila detrás de las acciones: con el reloj
+ * de seis segundos, mandar un mensaje esperaba a que volviera la pregunta.
+ * Esta queda por si alguien la llama desde el servidor.
  */
 export async function traerConversacion(
   clienteId: string,
@@ -1878,21 +1897,7 @@ export async function traerConversacion(
    * sería pagar justo el precio que el techo vino a sacar.
    */
   entera = false
-): Promise<
-  | { ok: true; mensajes: Mensaje[]; hayAnteriores: boolean }
-  | { ok: false; motivo: string }
-> {
+): Promise<Charla> {
   if (!(await puedoAlgunaDe(EN_CHAT))) return NO_ES_TUYO;
-  if (!(await esClienteReal(clienteId))) {
-    return { ok: false, motivo: "Ese cliente no existe." };
-  }
-  try {
-    const [mensajes, hay] = await Promise.all([
-      entera ? leerConversacionEntera(clienteId) : leerConversacion(clienteId),
-      hayAnteriores(clienteId),
-    ]);
-    return { ok: true, mensajes, hayAnteriores: hay && !entera };
-  } catch {
-    return { ok: false, motivo: "No pude leer la conversación." };
-  }
+  return enUnPedido(() => conversacionDeMiCliente(clienteId, entera));
 }

@@ -36,10 +36,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import Link from "next/link";
-import { abrirCarpeta, abrirCliente } from "@/app/(admin)/gestion/acciones";
-import type { Contenido, NodoArchivo, NodoCarpeta } from "@/admin/datos/arbol";
+import { abrirCliente } from "@/app/(admin)/gestion/acciones";
+import { leerCarpeta } from "@/admin/leerDeGestion";
+import type {
+  Contenido,
+  NodoArchivo,
+  NodoCarpeta,
+  ResumenDeCarpeta,
+} from "@/admin/datos/arbol";
 import type { ClienteEnGestion } from "@/admin/datos/carpetas";
 import type { Persona } from "@/lib/equipo";
 import { ConfiguracionDeCliente } from "@/admin/ConfiguracionDeCliente";
@@ -299,12 +307,35 @@ function Panel({
   );
 }
 
+/**
+ * Pone al día el renglón de una carpeta con las cuentas que ella misma trajo.
+ *
+ * El renglón es de la carpeta de arriba —sale de su lista—, pero quien sabe
+ * los números nuevos es la de abajo, que acaba de volver a leerse. Se le pega
+ * encima el resumen y nada más: el nombre, lo que hereda y la configuración
+ * siguen siendo los que trajo la de arriba.
+ */
+function usePonerResumen(setContenido: Dispatch<SetStateAction<Contenido | null>>) {
+  return useCallback(
+    (carpetaId: string, resumen: ResumenDeCarpeta) =>
+      setContenido(
+        (antes) =>
+          antes && {
+            ...antes,
+            carpetas: antes.carpetas.map((c) => (c.id === carpetaId ? { ...c, ...resumen } : c)),
+          }
+      ),
+    [setContenido]
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 export function ArbolDeClientes({
   clientes,
   equipo,
   abiertoDeEntrada,
+  contenidoDeEntrada,
 }: {
   clientes: ClienteEnGestion[];
   equipo: Persona[];
@@ -316,6 +347,16 @@ export function ArbolDeClientes({
    * nombre repetido, es un toque para pedir lo que se vino a ver.
    */
   abiertoDeEntrada?: boolean;
+  /**
+   * Lo de adentro de cada cliente, si el servidor ya lo leyó.
+   *
+   * **La ficha lo lee para dibujarse** —de ahí salen la carpeta principal y los
+   * mensajes listos— y el árbol, abierto de entrada, lo volvía a pedir apenas
+   * llegaba: la misma lectura de Drive dos veces, la segunda con la pantalla
+   * ya dibujada y una rueda girando sobre el cliente. Pasándolo, arranca con
+   * eso puesto, y volver a abrirlo lo pide de nuevo como siempre.
+   */
+  contenidoDeEntrada?: Record<string, Contenido>;
 }) {
   const [cual, setCual] = useState<string | null>(null);
 
@@ -456,6 +497,7 @@ export function ArbolDeClientes({
             cliente={cliente}
             equipo={equipo}
             abiertoDeEntrada={abiertoDeEntrada}
+            inicial={contenidoDeEntrada?.[cliente.id]}
           />
         ))}
         {aLaVista.length === 0 && (
@@ -479,11 +521,14 @@ function FilaCliente({
   cliente,
   equipo,
   abiertoDeEntrada,
+  inicial,
 }: {
   cliente: ClienteEnGestion;
   equipo: Persona[];
   /** En la ficha de un cliente el árbol viene abierto: es lo único que hay. */
   abiertoDeEntrada?: boolean;
+  /** Lo de adentro, si ya lo leyó el servidor: no se vuelve a pedir al llegar. */
+  inicial?: Contenido;
 }) {
   const [abierto, setAbierto] = useState(Boolean(abiertoDeEntrada));
   const arbol = useContext(Abierta);
@@ -494,7 +539,7 @@ function FilaCliente({
   const adentro = busquedaAdentroDe(cliente.nombre, arbol.busqueda);
   const contextoAdentro = useMemo(() => ({ ...arbol, busqueda: adentro }), [arbol, adentro]);
   const config = cual === cliente.id;
-  const [contenido, setContenido] = useState<Contenido | null>(null);
+  const [contenido, setContenido] = useState<Contenido | null>(inicial ?? null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -503,7 +548,10 @@ function FilaCliente({
 
   // Si ya se trajo algo alguna vez. Va en una marca y no en `contenido`
   // porque lo lee `refrescar`, y `refrescar` no puede cambiar de identidad.
-  const hayContenido = useRef(false);
+  // Lo que vino del servidor cuenta: es lo mismo que se habría traído.
+  const hayContenido = useRef(Boolean(inicial));
+
+  const ponerResumen = usePonerResumen(setContenido);
 
   const traer = useCallback(async () => {
     setCargando(true);
@@ -541,7 +589,7 @@ function FilaCliente({
   }, [traer]);
 
   // Viene abierto: hay que traerle el contenido igual, que si no queda una
-  // flecha girada sobre un hueco.
+  // flecha girada sobre un hueco. Si ya vino del servidor, no: es lo mismo.
   useEffect(() => {
     if (abiertoDeEntrada && !hayContenido.current) traer();
   }, [abiertoDeEntrada, traer]);
@@ -655,6 +703,7 @@ function FilaCliente({
                 carpetaId={cliente.id}
                 equipo={equipo}
                 alGuardar={traer}
+                alResumir={ponerResumen}
                 vacio="Este cliente no tiene nada adentro todavía."
               />
             </Abierta.Provider>
@@ -683,6 +732,7 @@ function Adentro({
   carpetaId,
   equipo,
   alGuardar,
+  alResumir,
   vacio,
 }: {
   contenido: Contenido;
@@ -702,6 +752,8 @@ function Adentro({
   carpetaId: string;
   equipo: Persona[];
   alGuardar: () => void;
+  /** Pone al día el renglón de una carpeta de acá con lo que ella misma contó. */
+  alResumir: (carpetaId: string, resumen: ResumenDeCarpeta) => void;
   vacio: string;
 }) {
   const { busqueda, abiertas } = useContext(Abierta);
@@ -736,6 +788,7 @@ function Adentro({
           clienteId={clienteId}
           equipo={equipo}
           alGuardar={alGuardar}
+          alResumir={alResumir}
         />
       ))}
       {archivos.map((archivo) => (
@@ -777,12 +830,14 @@ function FilaCarpeta({
   clienteId,
   equipo,
   alGuardar,
+  alResumir,
 }: {
   carpeta: NodoCarpeta;
   nivel: number;
   clienteId: string;
   equipo: Persona[];
   alGuardar: () => void;
+  alResumir: (carpetaId: string, resumen: ResumenDeCarpeta) => void;
 }) {
   const [abierta, setAbierta] = useState(false);
   const { cual, alternarConfig, marcarAbierta } = useContext(Abierta);
@@ -797,27 +852,44 @@ function FilaCarpeta({
   // apagar como cualquier otra cosa, y si está apagada hay que verlo.
   const oculta = !carpeta.visible && !carpeta.deFacturas;
 
-  const traer = useCallback(async () => {
-    setCargando(true);
-    try {
-      // Se le pasa lo que corre en esta carpeta: es lo que sus hijos heredan.
-      // Así la herencia baja escalón por escalón, sin importar cuántos haya.
-      const r = await abrirCarpeta(carpeta.id, {
-        dias: carpeta.diasQueCorren,
-        responsable: carpeta.responsableQueCorre,
-      });
-      if (r.ok) {
-        setContenido(r.contenido);
-        setError(null);
-      } else {
-        setError(r.motivo);
+  const ponerResumen = usePonerResumen(setContenido);
+
+  /**
+   * Trae lo de adentro. Con `avisarArriba`, además pone al día el renglón de
+   * esta carpeta —que es de la de arriba— con lo que se acaba de contar.
+   *
+   * Por `GET` y no por acción: las acciones van de a una, y abrir tres
+   * carpetas seguidas era esperar cada una detrás de la anterior.
+   */
+  const traer = useCallback(
+    async ({ avisarArriba = false }: { avisarArriba?: boolean } = {}) => {
+      setCargando(true);
+      try {
+        // Se le pasa lo que corre en esta carpeta: es lo que sus hijos heredan.
+        // Así la herencia baja escalón por escalón, sin importar cuántos haya.
+        const r = await leerCarpeta(carpeta.id, {
+          dias: carpeta.diasQueCorren,
+          responsable: carpeta.responsableQueCorre,
+        });
+        if (r.ok) {
+          setContenido(r.contenido);
+          setError(null);
+          if (avisarArriba) alResumir(carpeta.id, r.contenido.resumen);
+        } else {
+          setError(r.motivo);
+        }
+      } catch {
+        setError("No pude leer la carpeta.");
+      } finally {
+        setCargando(false);
       }
-    } catch {
-      setError("No pude leer la carpeta.");
-    } finally {
-      setCargando(false);
-    }
-  }, [carpeta.id, carpeta.diasQueCorren, carpeta.responsableQueCorre]);
+    },
+    [carpeta.id, carpeta.diasQueCorren, carpeta.responsableQueCorre, alResumir]
+  );
+  /** Para los que avisan que algo cambió adentro: solo volver a leer. */
+  const refrescar = useCallback(() => {
+    traer();
+  }, [traer]);
 
   // **Se vuelve a leer al abrir**, y se avisa al árbol para que el buscador
   // no la esconda. Se traía una sola vez: cerrar y abrir —que es lo que
@@ -990,13 +1062,15 @@ function FilaCarpeta({
               cuantas={carpeta.sinEntregar}
               dias={carpeta.diasQueCorren}
               sangria={nivel * SANGRIA + 44}
-              // **Los dos.** El propio vuelve a leer los archivos de esta
-              // carpeta —si no, los renglones de abajo siguen diciendo «falta
-              // entregar» sobre lo que se acaba de entregar— y el del padre
-              // actualiza el encabezado, que cuenta las que faltan.
+              // **Una sola lectura para las dos cosas.** Hay que volver a leer
+              // los archivos de esta carpeta —si no, los renglones de abajo
+              // siguen diciendo «falta entregar» sobre lo que se acaba de
+              // entregar— y poner al día el encabezado, que cuenta las que
+              // faltan y es un renglón de la carpeta de arriba. Eran dos
+              // lecturas seguidas, esta y la de arriba entera; la de esta ya
+              // trae sus cuentas, y con eso se corrige el encabezado.
               alEntregar={() => {
-                traer();
-                alGuardar();
+                traer({ avisarArriba: true });
               }}
             />
           )}
@@ -1021,7 +1095,8 @@ function FilaCarpeta({
                 clienteId={clienteId}
                 carpetaId={carpeta.id}
                 equipo={equipo}
-                alGuardar={traer}
+                alGuardar={refrescar}
+                alResumir={ponerResumen}
                 vacio="Esta carpeta está vacía."
               />
             </EnTrabajo.Provider>

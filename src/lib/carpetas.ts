@@ -48,23 +48,51 @@ const CARPETA_DE_DRIVE = "application/vnd.google-apps.folder";
  * llamadas encadenadas. Las dos preguntas salen de la misma vuelta a Drive, así
  * que las dos salen de acá.
  */
-let cache: {
+type PrimerNivel = {
   de: Map<string, Cliente>;
   /** Las de primer nivel que son «Facturas»: el cliente no las toca. */
   deFacturas: Set<string>;
   /** Los clientes habilitados, para reconocer su raíz y subir hasta ella. */
   clientes: Cliente[];
   vence: number;
-} | null = null;
+};
+
+let cache: PrimerNivel | null = null;
 
 async function mapaDeCarpetas(): Promise<Map<string, Cliente>> {
   return (await primerNivel()).de;
 }
 
-async function primerNivel(): Promise<NonNullable<typeof cache>> {
-  const ahora = Date.now();
-  if (cache && cache.vence > ahora) return cache;
+/**
+ * La vuelta a Drive que está en el aire, si hay una.
+ *
+ * **Se guarda la promesa además del resultado**, por lo mismo que el token de
+ * Google: en frío, una pantalla con veinte miniaturas o un tablero que valida
+ * varias carpetas a la vez llegaban todos antes de que la primera vuelta
+ * terminara, no encontraban nada escrito y salían todos a recorrer a todos los
+ * clientes. Así el primero sale y los demás se cuelgan de él.
+ */
+let enCamino: Promise<PrimerNivel> | null = null;
 
+/**
+ * Cuántas veces se olvidó la lista. Una vuelta que salió antes de olvidarla
+ * no puede escribir su resultado después: sería volver a poner lo viejo.
+ */
+let generacion = 0;
+
+async function primerNivel(): Promise<PrimerNivel> {
+  if (cache && cache.vence > Date.now()) return cache;
+  if (enCamino) return enCamino;
+
+  const propia: Promise<PrimerNivel> = armarPrimerNivel(generacion).finally(() => {
+    if (enCamino === propia) enCamino = null;
+  });
+  enCamino = propia;
+  return propia;
+}
+
+async function armarPrimerNivel(deLaGeneracion: number): Promise<PrimerNivel> {
+  const ahora = Date.now();
   const clientes = await clientesHabilitados();
   // En paralelo: son pocas carpetas y esperar una por una haría que cada
   // guardado tarde la suma de todas.
@@ -92,8 +120,9 @@ async function primerNivel(): Promise<NonNullable<typeof cache>> {
     }
   });
 
-  cache = { de, deFacturas, clientes, vence: ahora + RECUERDO_MS };
-  return cache;
+  const armado = { de, deFacturas, clientes, vence: ahora + RECUERDO_MS };
+  if (deLaGeneracion === generacion) cache = armado;
+  return armado;
 }
 
 /**
@@ -177,6 +206,10 @@ export async function esCarpetaDelCliente(id: string): Promise<boolean> {
 /** Olvida la lista. Se llama al crear o habilitar algo, y en las pruebas. */
 export function olvidarCarpetas(): void {
   cache = null;
+  // Lo que estaba en el aire salió antes de olvidar: el próximo que pregunte
+  // tiene que salir de nuevo, no colgarse de eso.
+  enCamino = null;
+  generacion += 1;
 }
 
 /**

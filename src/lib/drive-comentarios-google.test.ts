@@ -91,7 +91,13 @@ describe("lo que la aplicación cambia en Drive se ve enseguida", () => {
         return json({ id: "f1", name: "nuevo.pdf", parents: ["B"] });
       }
       if (url.includes("/files?q=")) {
-        return json({ files: movido ? [] : [{ id: "f1", name: "viejo.pdf", mimeType: "application/pdf" }] });
+        // Una carpeta: `subcarpetasDe` sale del mismo listado que los
+        // archivos y se queda solo con las carpetas.
+        return json({
+          files: movido
+            ? []
+            : [{ id: "f1", name: "viejo", mimeType: "application/vnd.google-apps.folder" }],
+        });
       }
       return json({});
     });

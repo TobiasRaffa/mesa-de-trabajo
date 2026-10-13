@@ -19,10 +19,18 @@
 // eso no es lo mismo que la ausencia de la clave.
 
 import { coleccion } from "@/lib/almacen";
+import { recordadaPorPedido } from "@/lib/porPedido";
 
 export type AlmacenHeredable<T> = {
   /** Lo puesto a mano en cada id. Sin entrada significa «hereda». */
   leerVarios(ids: string[]): Promise<Record<string, T | null>>;
+  /**
+   * Todo lo puesto a mano, en cualquier id. Sin entrada significa «hereda».
+   *
+   * Para quien baja por un árbol y todavía no sabe por cuáles va a preguntar:
+   * el tablero lo hacía de a un documento por carpeta.
+   */
+  leerTodos(): Promise<Record<string, T | null>>;
   leerUno(id: string): Promise<T | null | undefined>;
   /** Pone un valor y deja heredando a todo lo que esté debajo. */
   poner(id: string, valor: T | null, debajo?: string[]): Promise<void>;
@@ -45,13 +53,22 @@ export function almacenHeredable<T>(
     return dentro === null || esValido(dentro);
   };
 
-  const almacen = coleccion<Envuelto<T>>(nombre, esEnvuelto);
+  // Recordada por pedido: el árbol y el tablero leen la colección entera una
+  // vez por carpeta. Poner un valor la olvida sola (ver `recordadaPorPedido`).
+  const almacen = recordadaPorPedido(coleccion<Envuelto<T>>(nombre, esEnvuelto), nombre);
 
   return {
     async leerVarios(ids) {
       const todo = await almacen.todo();
       const salida: Record<string, T | null> = {};
       for (const id of ids) if (id in todo) salida[id] = todo[id].valor;
+      return salida;
+    },
+
+    async leerTodos() {
+      const todo = await almacen.todo();
+      const salida: Record<string, T | null> = {};
+      for (const [id, guardado] of Object.entries(todo)) salida[id] = guardado.valor;
       return salida;
     },
 

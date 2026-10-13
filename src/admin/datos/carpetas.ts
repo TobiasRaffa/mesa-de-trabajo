@@ -12,11 +12,13 @@ import {
   type AjustesDeCarpeta,
 } from "@/lib/ajustes";
 import {
+  clienteDeMiCarpeta,
   esCarpetaDeMiCliente,
   miCliente,
   todosMisClientes,
   type Cliente,
 } from "@/admin/datos/clientes";
+import { cadenaHasta } from "@/lib/permisos";
 import { sinLeerPorCliente } from "@/lib/conversaciones";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
@@ -74,7 +76,10 @@ export async function carpetaParaFechar(
   if (!cliente) throw new Error("No encontré ese cliente.");
   // La carpeta tiene que ser **de este** cliente. Los dos identificadores
   // vienen por la dirección, y la dirección se escribe a mano.
-  if (!(await esCarpetaDeMiCliente(clienteId, carpetaId))) {
+  //
+  // Es lo mismo que pregunta `esCarpetaDeMiCliente`, sin volver a buscar al
+  // cliente: ya se sabe que es suyo, la línea de arriba lo acaba de decir.
+  if (!carpetaId || (await cadenaHasta(carpetaId, clienteId)).length === 0) {
     throw new Error("Esa carpeta no es de este cliente.");
   }
 
@@ -96,6 +101,15 @@ export async function carpetaParaFechar(
   // aunque lo leído no se use acá: los estados con sus comentarios los arma
   // `historiaConComentariosDeCarpeta`, aparte, porque preguntar a Drive por los
   // comentarios de cada archivo es lo lento y no hace falta para el calendario.
+  //
+  // **Las fechas igual salen a la vez, y se vuelven a pedir después.** La
+  // primera pregunta viaja mientras `estadosDe` trabaja y queda recordada en
+  // el pedido; la segunda, la que vale, sale de ahí sin viajar. Si `estadosDe`
+  // mudó una fecha, esa escritura olvidó lo recordado (ver
+  // `recordadaPorPedido`) y la segunda trae lo de después de la mudanza: el
+  // orden de arriba se sigue cumpliendo, sin esperar en fila cuando no hay
+  // nada que mudar, que es casi siempre.
+  publicacionesDe(identidades).catch(() => undefined);
   await estadosDe(carpetaId, conArchivos);
   const dias = await publicacionesDe(identidades);
 
@@ -145,7 +159,27 @@ export async function historiaConComentariosDeCarpeta(
   if (!(await esCarpetaDeMiCliente(clienteId, carpetaId))) {
     throw new Error("Esa carpeta no es de este cliente.");
   }
+  return historiaYaComprobada(carpetaId);
+}
 
+/**
+ * La misma historia, para quien llega **solo con la carpeta**: la ventana del
+ * tablero. `null` si la carpeta no es de ninguno de sus clientes.
+ *
+ * **Se comprueba una vez.** Se preguntaba tres: si la carpeta era suya, de
+ * qué cliente era —que es la misma pregunta con otra respuesta— y, adentro de
+ * la historia, si colgaba de ese cliente, subiendo otra vez por Drive. El
+ * cliente sale de la carpeta misma, así que la tercera ya estaba contestada.
+ */
+export async function historiaDeMiCarpeta(
+  carpetaId: string
+): Promise<PiezaConHistoria[] | null> {
+  if (!(await clienteDeMiCarpeta(carpetaId))) return null;
+  return historiaYaComprobada(carpetaId);
+}
+
+/** El cuerpo de las dos de arriba. Cada una comprueba antes, a su manera. */
+async function historiaYaComprobada(carpetaId: string): Promise<PiezaConHistoria[]> {
   const { agrupadas } = await trabajosDeLaCarpeta(carpetaId);
   const conArchivos = conSusArchivos(carpetaId, agrupadas);
   const identidades = conArchivos.map((p) => p.id);
@@ -203,6 +237,30 @@ export async function panelDeClientes(): Promise<ClienteEnGestion[]> {
     todosMisClientes(),
     sinLeerPorCliente("agencia"),
   ]);
+  return enGestion(clientes, sinLeer);
+}
+
+/**
+ * **Uno solo**, para la ficha del cliente. `null` si no existe o no es suyo.
+ *
+ * La ficha pedía el panel entero —todos los clientes, con las subcarpetas de
+ * cada uno en Drive— para quedarse con uno y tirar el resto. Es lo mismo que
+ * un renglón del panel, armado igual, sin preguntar por los demás.
+ */
+export async function panelDeUnCliente(clienteId: string): Promise<ClienteEnGestion | null> {
+  const [cliente, sinLeer] = await Promise.all([
+    miCliente(clienteId),
+    sinLeerPorCliente("agencia"),
+  ]);
+  if (!cliente) return null;
+  return (await enGestion([cliente], sinLeer))[0] ?? null;
+}
+
+/** Cada cliente como lo muestra gestión. Lo comparten el panel y la ficha. */
+async function enGestion(
+  clientes: Cliente[],
+  sinLeer: Record<string, number>
+): Promise<ClienteEnGestion[]> {
   const ids = clientes.map((c) => c.id);
   const [propios, quienes, visitas] = await Promise.all([
     plazosDe(ids),

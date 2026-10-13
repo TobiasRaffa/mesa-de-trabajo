@@ -15,18 +15,32 @@
 // peleando por la misma pantalla: una lista de lo que pasó, que se lee una vez
 // y se archiva, y el estado de los trabajos, que se mira para decidir.
 
-import { Campana } from "@/admin/Campana";
+import { Suspense } from "react";
+import { Campana, CampanaQuieta } from "@/admin/Campana";
 import { PANTALLA } from "@/admin/EncabezadoDePagina";
 import { misAvisos } from "@/admin/datos/clientes";
 import { elTablero } from "@/admin/datos/tablero";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
 import { TableroPorCliente } from "@/admin/TableroPorCliente";
 import { elEquipo } from "@/lib/equipo";
+import type { AvisoMio } from "@/lib/avisos";
+import type { Persona } from "@/lib/equipo";
 import { quienSoy } from "@/lib/sesion";
 
 export const dynamic = "force-dynamic";
 
 export default async function TableroPagina() {
+  // **Todo sale a la vez.** El equipo, los avisos y quién mira se pedían
+  // recién cuando terminaba el tablero, que es lo lento: tres esperas más en
+  // fila detrás de la más larga. Los avisos ya los leyó la barra de este mismo
+  // render, y se reusan (ver `recordadaPorPedido` en `@/lib/avisos`).
+  const equipo = elEquipo();
+  const avisos = misAvisos();
+  const yo = quienSoy();
+  // Si el tablero falla se dibuja el error y estas no se esperan: que no
+  // quede un rechazo suelto.
+  for (const p of [equipo, avisos, yo]) p.catch(() => undefined);
+
   let tablero;
   try {
     tablero = await elTablero();
@@ -42,14 +56,28 @@ export default async function TableroPagina() {
           pantalla decía «12 trabajos · 5 para hacer» sobre tres trabajos. */}
       <TableroPorCliente
         carpetas={tablero.carpetas}
-        equipo={await elEquipo()}
+        equipo={await equipo}
         campana={
           /* La campana despliega las notificaciones acá mismo y dice cuántas
-             hay sin leer. */
-          <Campana avisos={await misAvisos()} yo={(await quienSoy())?.nombre} />
+             hay sin leer. **No frena el tablero**: llega cuando llega, y
+             mientras tanto queda el mismo botón, quieto. */
+          <Suspense fallback={<CampanaQuieta />}>
+            <CampanaConAvisos avisos={avisos} yo={yo} />
+          </Suspense>
         }
       />
 
     </main>
   );
+}
+
+async function CampanaConAvisos({
+  avisos,
+  yo,
+}: {
+  avisos: Promise<AvisoMio[]>;
+  yo: Promise<Persona | null>;
+}) {
+  const [cuales, quien] = await Promise.all([avisos, yo]);
+  return <Campana avisos={cuales} yo={quien?.nombre} />;
 }

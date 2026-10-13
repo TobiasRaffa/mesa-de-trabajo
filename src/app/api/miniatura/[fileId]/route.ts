@@ -14,11 +14,11 @@ import { cookies } from "next/headers";
 import { bytesDeMiniatura } from "@/lib/google";
 import { tamanoPermitido } from "@/lib/miniaturas";
 import {
-  archivoAutorizado,
-  pasaPorFacturas,
+  archivoAutorizadoConSeccion,
   quienPideEn,
   type Puerta,
 } from "@/lib/permisos";
+import { enUnPedido } from "@/lib/porPedido";
 
 const sinDetalle = (mensaje: string, codigo: number) =>
   new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
@@ -31,7 +31,12 @@ const PARA_TRABAJO: readonly ["clientes", "tablero"] = ["clientes", "tablero"];
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/miniatura/[fileId]">) {
   const { fileId } = await ctx.params;
+  // Con su propia memoria: quién pide y lo escondido se leen una vez para
+  // todo el pedido (ver `enUnPedido`).
+  return enUnPedido(() => servir(req, fileId));
+}
 
+async function servir(req: NextRequest, fileId: string): Promise<Response> {
   const px = tamanoPermitido(req.nextUrl.searchParams.get("px"));
 
   // **Quién pregunta, antes que qué pide.** Sin haber entrado por alguna
@@ -41,12 +46,15 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/miniatura/[f
   const quien = await quienPideEn(await cookies(), PUERTA);
   if (!quien) return sinDetalle("No encontrado", 404);
 
-  const archivo = await archivoAutorizado(fileId, quien);
-  if (!archivo) return sinDetalle("No encontrado", 404);
+  // Autorizar y saber si es una factura salen de **la misma** subida por
+  // Drive: antes eran dos, una detrás de la otra.
+  const autorizado = await archivoAutorizadoConSeccion(fileId, quien);
+  if (!autorizado) return sinDetalle("No encontrado", 404);
+  const { archivo, deFacturas } = autorizado;
 
   // La miniatura de una factura es la factura: se mira igual que el original.
   if (quien.tipo === "agencia") {
-    const suyas = (await pasaPorFacturas(fileId)) ? PARA_FACTURAS : PARA_TRABAJO;
+    const suyas = deFacturas ? PARA_FACTURAS : PARA_TRABAJO;
     if (!suyas.some((s) => quien.secciones.includes(s))) {
       return sinDetalle("No encontrado", 404);
     }
