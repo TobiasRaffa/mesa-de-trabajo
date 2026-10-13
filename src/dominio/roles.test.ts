@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  abarca,
   alcanzaA,
   dondeEmpieza,
   esAlcance,
@@ -188,5 +189,26 @@ describe("a qué clientes llega alguien", () => {
     expect(esAlcance("cafe")).toBe(false);
     expect(esAlcance(undefined)).toBe(false);
     expect(esAlcance([1, 2])).toBe(false);
+  });
+});
+
+// **Administrar a alguien es poder entrar como esa persona**: reiniciarle la
+// contraseña deja un código de alta a la vista de quien lo hizo. Un admin
+// acotado no puede hacerlo con quien llega a más clientes que él.
+describe("a quién se puede administrar", () => {
+  it("quien llega a todos administra a cualquiera", () => {
+    expect(abarca("todos", "todos")).toBe(true);
+    expect(abarca("todos", ["a", "b"])).toBe(true);
+  });
+
+  it("a quien llega a todos solo lo administra otro «todos»", () => {
+    expect(abarca(["a", "b", "c"], "todos")).toBe(false);
+  });
+
+  it("acotado: solo a quien llega a lo mismo o a menos", () => {
+    expect(abarca(["a", "b"], ["a"])).toBe(true);
+    expect(abarca(["a", "b"], ["b", "a"])).toBe(true);
+    expect(abarca(["a", "b"], ["a", "c"])).toBe(false);
+    expect(abarca([], ["a"])).toBe(false);
   });
 });

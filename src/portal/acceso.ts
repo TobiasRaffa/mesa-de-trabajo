@@ -15,6 +15,7 @@
 
 import { cookies } from "next/headers";
 import {
+  DURACION_DE_GALLETA,
   intentarConFreno,
   nombreDeGalleta,
   normalizarTag,
@@ -24,9 +25,6 @@ import {
 } from "@/lib/acceso";
 
 export type ResultadoDeEntrada = { ok: true } | { ok: false; motivo: string };
-
-/** Un mes. Lo suficiente para no pedirle el tag en cada revisión. */
-const DURACION = 60 * 60 * 24 * 30;
 
 export async function entrarConTag(
   _previo: unknown,
@@ -67,13 +65,16 @@ export async function entrarConTag(
   await olvidarIntentos(token);
 
   const galletas = await cookies();
-  galletas.set(await nombreDeGalleta(token), await valorDeGalleta(token), {
+  // Se firma con el `tagDesde` de ahora: si mañana le cambian el tag al
+  // cliente, esta galleta deja de dar la firma (ver `valorDeGalleta`).
+  const valor = await valorDeGalleta(token, puerta.cliente.tagDesde);
+  galletas.set(await nombreDeGalleta(token), valor, {
     // El navegador no puede leerla desde JavaScript: si alguna vez entra un
     // script ajeno en la página, no se la puede llevar.
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: DURACION,
+    maxAge: DURACION_DE_GALLETA,
     // En producción solo viaja por https. En la máquina no, porque ahí es http.
     secure: process.env.NODE_ENV === "production",
   });

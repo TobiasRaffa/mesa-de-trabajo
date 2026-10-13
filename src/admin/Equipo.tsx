@@ -78,6 +78,7 @@ export function FilaDePersona({
   persona,
   tieneClave,
   codigoDeAlta,
+  puedoAdministrar = true,
   pidioOtraClave,
   clientes,
 }: {
@@ -89,6 +90,12 @@ export function FilaDePersona({
    * hace falta— o si se dio de alta antes de que existieran los códigos.
    */
   codigoDeAlta: string | null;
+  /**
+   * Si quien mira puede administrarla. Si llega a más clientes que quien
+   * mira, su código de alta no se muestra ni se puede generar: sería entrar
+   * con su nombre. Ver `puedoAdministrarA`.
+   */
+  puedoAdministrar?: boolean;
   /** Dijo que no puede entrar y está esperando que se la reinicien. */
   pidioOtraClave: boolean;
   /** Todos los que hay, para poder elegir a cuáles llega. */
@@ -177,7 +184,9 @@ export function FilaDePersona({
               todavía no entró
             </p>
           )}
-          {!tieneClave && <CodigoDeAlta persona={persona} codigo={codigoDeAlta} />}
+          {!tieneClave && puedoAdministrar && (
+            <CodigoDeAlta persona={persona} codigo={codigoDeAlta} />
+          )}
           {pidioOtraClave && (
             <p className={`${MARCA} text-alerta`}>
               pidió que le reinicien la contraseña

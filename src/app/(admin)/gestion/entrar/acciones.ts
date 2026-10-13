@@ -52,11 +52,11 @@ import {
 import { dondeEmpieza, seccionDeLaRuta, type Seccion } from "@/dominio/roles";
 import { darPorAtendido, pedirOtraClave } from "@/lib/olvidos";
 import {
+  devolverCupo,
   frenado,
-  gastarCupo,
-  hayCupo,
   intentarYFrenar,
   olvidarErrores,
+  reservarCupo,
   type Limite,
 } from "@/lib/frenos";
 import { mandarCorreo } from "@/lib/correo";
@@ -303,7 +303,7 @@ export async function entrar(_previo: unknown, formulario: FormData) {
     }
 
     await olvidarIntentos(quien);
-    await darPorAtendido(persona.id);
+    atenderDespues(persona.id);
     await abrir(persona.id);
     redirect(aDondeVa(volver, seccionesDePersona(persona)));
   }
@@ -334,9 +334,28 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   }
 
   await olvidarIntentos(quien);
-  await darPorAtendido(persona.id);
+  atenderDespues(persona.id);
   await abrir(persona.id);
   redirect(aDondeVa(volver, seccionesDePersona(persona)));
+}
+
+/**
+ * Da por atendido el pedido de «olvidé» de quien acaba de entrar, después de
+ * contestar.
+ *
+ * **Es una marca para Admin, no parte de entrar.** Si la base fallaba justo
+ * ahí, una contraseña correcta terminaba en un error y sin sesión. Va en
+ * `after` y con su propio `catch`: lo peor que pasa es que el aviso siga
+ * visible en Admin un rato más.
+ */
+function atenderDespues(personaId: string): void {
+  after(async () => {
+    try {
+      await darPorAtendido(personaId);
+    } catch (error) {
+      console.error("[entrar] no se pudo dar por atendido el pedido:", error);
+    }
+  });
 }
 
 /**
@@ -407,26 +426,57 @@ async function mandarLinkDeRestablecer(correo: string): Promise<void> {
   // persona por día y veinte en total por hora: la cuenta de Gmail tiene un
   // cupo diario, y si se gasta dejan de salir también los avisos a clientes.
   //
-  // **El cupo se gasta solo cuando sale un correo**, y su período no se corre:
-  // contar los clics que no mandaban nada dejaba sin link a quien apretaba tres
-  // veces porque el correo tardaba, y alguien de afuera podía bloquearla para
-  // siempre con un pedido por día.
-  if (!(await hayCupo(`envio:${persona.id}`, ENVIOS_POR_PERSONA))) return;
-  if (!(await hayCupo("envio:todos", ENVIOS_EN_TOTAL))) return;
+  // **El lugar se reserva antes y se devuelve si no salió nada.** Preguntar
+  // «¿hay cupo?» y gastarlo después del envío dejaba pasar una ráfaga entera
+  // entre las dos cosas. Y el período no se corre: contar los clics que no
+  // mandaban nada dejaba sin link a quien apretaba tres veces porque el correo
+  // tardaba, y alguien de afuera podía bloquearla para siempre con un pedido
+  // por día. Por eso todo camino que no termina en un correo enviado devuelve
+  // lo reservado.
+  const porPersona = `envio:${persona.id}`;
+  const enTotal = "envio:todos";
+  const reservadas: string[] = [];
+  const devolverReservas = async () => {
+    for (const quien of reservadas) await devolverCupo(quien);
+  };
+
+  if (!(await reservarCupo(porPersona, ENVIOS_POR_PERSONA))) return;
+  reservadas.push(porPersona);
+  if (!(await reservarCupo(enTotal, ENVIOS_EN_TOTAL))) {
+    await devolverReservas();
+    return;
+  }
+  reservadas.push(enTotal);
 
   // `null` si ya se mandó uno hace muy poco: apretar «olvidé» muchas veces no
   // llena la bandeja de nadie.
-  const token = await crearLinkDeRestablecer(persona.id);
-  if (!token) return;
-  await gastarCupo(`envio:${persona.id}`, ENVIOS_POR_PERSONA);
-  await gastarCupo("envio:todos", ENVIOS_EN_TOTAL);
+  let token: string | null;
+  try {
+    token = await crearLinkDeRestablecer(persona.id);
+  } catch (error) {
+    await devolverReservas();
+    throw error;
+  }
+  if (!token) {
+    await devolverReservas();
+    return;
+  }
 
-  const r = await mandarCorreo(
-    persona.correo,
-    "Mesa de trabajo · Elegí una contraseña nueva",
-    cuerpoDeRestablecer(`${base}${RESTABLECER}?t=${token}`)
-  );
-  if (r.estado !== "enviado") console.error("[olvide] El correo no salió:", r);
+  let r: Awaited<ReturnType<typeof mandarCorreo>>;
+  try {
+    r = await mandarCorreo(
+      persona.correo,
+      "Mesa de trabajo · Elegí una contraseña nueva",
+      cuerpoDeRestablecer(`${base}${RESTABLECER}?t=${token}`)
+    );
+  } catch (error) {
+    await devolverReservas();
+    throw error;
+  }
+  if (r.estado !== "enviado") {
+    console.error("[olvide] El correo no salió:", r);
+    await devolverReservas();
+  }
 }
 
 /**
@@ -466,6 +516,15 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 
   const personaId = await personaDelLink(token);
   if (!personaId) return { ok: false as const, motivo: LINK_QUE_NO_SIRVE };
+
+  // **Un link de «olvidé» es para quien ya tiene contraseña.** Si ahora no la
+  // tiene —se la reiniciaron desde Admin después de pedirlo—, la cuenta volvió
+  // a estar como recién dada de alta, y se entra con el código de alta. Dejar
+  // que el link la eligiera era saltearse ese código con solo tener el buzón.
+  if (!(await tieneClave(personaId))) {
+    await gastarLinkDeRestablecer(token);
+    return { ok: false as const, motivo: LINK_QUE_NO_SIRVE };
+  }
 
   const problema = problemaConLaNueva(clave, repetida);
   if (problema) return { ok: false as const, motivo: problema };

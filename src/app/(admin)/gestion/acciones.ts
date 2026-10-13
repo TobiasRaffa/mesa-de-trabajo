@@ -35,12 +35,14 @@ import { olvidarCarpetas } from "@/lib/carpetas";
 // llama no lleva. Hay un guardián que lo verifica.
 import {
   clienteDeMiCarpeta,
+  clienteDeMiCarpetaOFalla,
   esCarpetaMia,
   esDeMisClientes,
   miCliente,
   misAvisos,
   misCarpetas,
   todosMisClientes,
+  type Cliente,
 } from "@/admin/datos/clientes";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 import { diasValidos, plazoDe, plazoQueCorre, ponerPlazo } from "@/lib/plazos";
@@ -67,7 +69,11 @@ import {
   RONDAS_INCLUIDAS_POR_DEFECTO,
 } from "@/dominio/pieza";
 import { avisar } from "@/lib/avisar";
-import { devolverDesdeFinales, moverAFinales } from "@/lib/entregasFinales";
+import {
+  archivoAprobado,
+  devolverDesdeFinales,
+  moverAFinales,
+} from "@/lib/entregasFinales";
 import {
   anotar,
   cambiarPieza,
@@ -87,6 +93,7 @@ import {
   contrasenaDeQuienEsta,
   firmaDeAgencia,
   miAlcance,
+  puedoAdministrarA,
   puedoAlgunaDe,
   puedoVer,
   quienSoy,
@@ -764,57 +771,82 @@ export async function entregarCarpeta(
 /** Una pieza, leída de Drive y de la base. */
 type LaPieza = {
   estado: EstadoDePieza;
+  /** De qué cliente es la carpeta: ya se buscó para saber si es de los suyos. */
+  cliente: Cliente;
   /** La vuelta más alta que hay en la carpeta. */
   archivoActual: string;
   /** Todas las vueltas, con su número: para elegir la aprobada, no la última. */
   versiones: Array<{ numero: number; id: string }>;
 };
 
+/** Por qué no se pudo leer una pieza. */
+type SinPieza = "no_existe" | "drive_no_contesta" | "error";
+
 /**
  * La pieza, o por qué no se pudo leer.
  *
- * **«No existe» y «Drive no contestó» son dos respuestas distintas.** Antes las
- * dos volvían como `null`, y con Drive caído la pantalla decía «No encontré esa
- * pieza» de una pieza que estaba ahí.
+ * **«No existe», «Drive no contestó» y «falló la base» son respuestas
+ * distintas.** Antes volvían iguales, y con Drive caído la pantalla decía «No
+ * encontré esa pieza» de una pieza que estaba ahí: `esCarpetaMia` traga el
+ * error de Drive y contesta «de nadie». Ahora se pregunta con la variante que
+ * lo deja pasar, y cada paso dice lo suyo: Drive por un lado, la base
+ * (`estadoDe`) por otro.
  */
-async function laPieza(
-  carpetaId: string,
-  piezaId: string
-): Promise<LaPieza | "no_existe" | "drive_no_contesta"> {
+async function laPieza(carpetaId: string, piezaId: string): Promise<LaPieza | SinPieza> {
   // **Que la carpeta sea de un cliente se pregunta acá, y no en cada acción.**
   // Una acción de servidor es un endpoint público y el identificador de
   // carpeta que llega en el pedido no se puede creer.
-  if (!(await esCarpetaMia(carpetaId))) return "no_existe";
-
+  let cliente: Cliente | null;
+  let agrupadas: Awaited<ReturnType<typeof trabajosDeLaCarpeta>>["agrupadas"];
   try {
-    const agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
-    for (const pieza of agrupadas) {
-      if (identidadDePieza(carpetaId, pieza.versiones[0].archivo.name) !== piezaId) {
-        continue;
-      }
-      return {
-        estado: await estadoDe(carpetaId, piezaId),
-        archivoActual: pieza.versiones[pieza.versiones.length - 1].archivo.id,
-        versiones: pieza.versiones.map((v) => ({ numero: v.numero, id: v.archivo.id })),
-      };
-    }
-    return "no_existe";
+    cliente = await clienteDeMiCarpetaOFalla(carpetaId);
+    if (!cliente) return "no_existe";
+    agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
   } catch {
     return "drive_no_contesta";
   }
+
+  const pieza = agrupadas.find(
+    (p) => identidadDePieza(carpetaId, p.versiones[0].archivo.name) === piezaId
+  );
+  if (!pieza) return "no_existe";
+
+  try {
+    return {
+      estado: await estadoDe(carpetaId, piezaId),
+      cliente,
+      archivoActual: pieza.versiones[pieza.versiones.length - 1].archivo.id,
+      versiones: pieza.versiones.map((v) => ({ numero: v.numero, id: v.archivo.id })),
+    };
+  } catch {
+    // Drive ya contestó: lo que falló es la base. Decir «Drive no contestó»
+    // mandaba a mirar el lado equivocado.
+    return "error";
+  }
 }
 
-const porQueNo = (r: "no_existe" | "drive_no_contesta"): ResultadoDePieza => ({
+const porQueNo = (r: SinPieza): ResultadoDePieza => ({
   ok: false,
   motivo:
     r === "no_existe"
       ? "No encontré esa pieza."
-      : "Drive no contestó. Probá de nuevo en un rato.",
+      : r === "drive_no_contesta"
+        ? "Drive no contestó. Probá de nuevo en un rato."
+        : "No se pudo leer la pieza. Probá de nuevo.",
 });
 
 type ResultadoDePieza =
   | { ok: true; motivo: string }
   | { ok: false; motivo: string };
+
+/**
+ * Lo que contesta la reapertura si, entre que se leyó la pieza y se la
+ * reabre, alguien la movió a «Entregas finales» o la sacó de ahí.
+ *
+ * Tiene nombre porque el camino de vuelta lo distingue: en ese caso el archivo
+ * no se vuelve a mover, porque quien la cambió ya lo dejó donde quería.
+ */
+const CAMBIO_MIENTRAS_TANTO = "La pieza cambió mientras tanto.";
 
 /**
  * Reabre una pieza aprobada.
@@ -825,8 +857,13 @@ type ResultadoDePieza =
  * **Si estaba en «Entregas finales», primero vuelve el archivo, y después se
  * reabre.** Al revés, con Drive caído quedaba reabierta con el archivo en
  * finales: el portal la escondía y al cliente le llegaban recordatorios de una
- * pieza que no veía. Ahora, si el archivo no puede volver, la pieza sigue
- * aprobada y se dice por qué.
+ * pieza que no veía. Ahora, si Drive falla, la pieza sigue aprobada y se dice
+ * por qué.
+ *
+ * **Pero no todo «no se pudo» se arregla reintentando.** Si el archivo ya no
+ * está en «Entregas finales» —alguien lo movió a mano— o el cliente no tiene
+ * esa carpeta, esperar no cambia nada, y la pieza quedaba aprobada para
+ * siempre. En esos casos se reabre igual, queda anotado y se avisa.
  */
 export async function reabrirPieza(
   carpetaId: string,
@@ -839,12 +876,20 @@ export async function reabrirPieza(
   const firma = await firmaDeAgencia();
   const estabaEnFinales = cual.estado.mudada;
   const archivoEnFinales = cual.estado.archivoMudado ?? cual.archivoActual;
-  const cliente = await clienteDeMiCarpeta(carpetaId);
+  const cliente = cual.cliente;
+
+  /** Si el archivo volvió a su carpeta por esta acción. */
+  let devolvimos = false;
+  /** Por qué no volvió, si es algo que reintentar no arregla. */
+  let noVolvio: string | null = null;
 
   if (estabaEnFinales) {
-    if (!cliente) return { ok: false, motivo: "No encontré el cliente de esta carpeta." };
     const vuelta = await devolverDesdeFinales(cliente.id, archivoEnFinales, carpetaId);
-    if (!vuelta.movida) {
+    if (vuelta.movida) {
+      devolvimos = true;
+    } else if (vuelta.permanente) {
+      noVolvio = vuelta.motivo;
+    } else {
       await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
         commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
       }));
@@ -859,7 +904,17 @@ export async function reabrirPieza(
   // La reapertura se aplica **sobre el estado que hay ahora, con `cambiar`**:
   // si el cliente estaba aprobando o pidiendo cambios en el mismo instante, la
   // carrera no borra la decisión de nadie.
+  //
+  // `seguiaMudada` es lo que vio la última corrida, para el camino de vuelta:
+  // `cambiar` puede correr esto más de una vez.
+  let seguiaMudada = false;
   const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+    seguiaMudada = actual.mudada;
+    // **Si alguien la movió de lugar mientras tanto, no se sigue.** Lo que se
+    // hizo con Drive arriba se decidió con lo que había antes; anotar encima
+    // «mudada: false» de una pieza que otra pestaña acaba de pasar a finales
+    // deja a Drive y a la aplicación diciendo cosas distintas.
+    if (actual.mudada !== estabaEnFinales) return { abort: CAMBIO_MIENTRAS_TANTO };
     const r = aplicar(
       {
         estado: actual.estado,
@@ -870,13 +925,16 @@ export async function reabrirPieza(
       { tipo: "reabrir", por: firma }
     );
     if (!r.ok) return { abort: r.motivo };
-    const devuelta = estabaEnFinales
-      ? anotar(
-          { ...actual, mudada: false, archivoMudado: undefined },
-          "devuelta_a_su_carpeta",
-          "La aplicación"
-        )
-      : actual;
+    let devuelta = actual;
+    if (estabaEnFinales) {
+      // Deja de figurar en finales en los dos casos: si volvió, porque volvió;
+      // si no se pudo, porque el archivo ya no está ahí (o no hay «ahí»), y
+      // dejarla marcada la escondía del portal.
+      const fuera = { ...actual, mudada: false, archivoMudado: undefined };
+      devuelta = noVolvio
+        ? anotar(fuera, "no_se_pudo_devolver", "La aplicación", noVolvio)
+        : anotar(fuera, "devuelta_a_su_carpeta", "La aplicación");
+    }
     return {
       commit: anotar(
         {
@@ -893,9 +951,11 @@ export async function reabrirPieza(
   });
 
   if ("abort" in cambio) {
-    // No se pudo reabrir: si el archivo ya había vuelto, vuelve a finales,
-    // para que Drive y la aplicación sigan diciendo lo mismo.
-    if (estabaEnFinales && cliente) {
+    // No se pudo reabrir: si el archivo había vuelto por esta acción, vuelve a
+    // finales, para que Drive y la aplicación sigan diciendo lo mismo. **Solo
+    // si la base todavía la tiene en finales** y no fue porque alguien la
+    // cambió mientras tanto: en ese caso quien la cambió ya decidió dónde va.
+    if (devolvimos && cambio.abort !== CAMBIO_MIENTRAS_TANTO && seguiaMudada) {
       const deVuelta = await moverAFinales(cliente.id, archivoEnFinales, carpetaId);
       // **Si tampoco puede volver, que quede escrito.** La pieza sigue anotada
       // en «Entregas finales» y el archivo quedó en su carpeta: Drive y la
@@ -912,6 +972,14 @@ export async function reabrirPieza(
   }
 
   revalidatePath("/gestion", "layout");
+  if (noVolvio) {
+    return {
+      ok: true,
+      motivo:
+        `La pieza volvió a manos del cliente, pero el archivo no se movió: ${noVolvio} ` +
+        "Fijate en Drive que esté en su carpeta.",
+    };
+  }
   return { ok: true, motivo: "La pieza volvió a manos del cliente." };
 }
 
@@ -923,7 +991,7 @@ export async function reabrirPieza(
  *
  * **Se mueve la vuelta aprobada, no la última.** Si después de aprobar la V2
  * alguien subió una V3, la que va a finales es la V2: la V3 el cliente no la
- * vio nunca.
+ * vio nunca. Cuál es la aprobada lo decide `archivoAprobado`.
  */
 export async function pasarAFinales(
   carpetaId: string,
@@ -936,7 +1004,7 @@ export async function pasarAFinales(
     return { ok: false, motivo: "Solo se pasa a entregas finales una pieza aprobada." };
   }
 
-  const aprobada = cual.versiones.find((v) => v.numero === cual.estado.versionEntregada)?.id;
+  const aprobada = archivoAprobado(cual.estado, cual.versiones, cual.archivoActual);
   if (!aprobada) {
     return { ok: false, motivo: "No encuentro en la carpeta el archivo de la vuelta aprobada." };
   }
@@ -944,8 +1012,7 @@ export async function pasarAFinales(
     return { ok: true, motivo: "Ya estaba en entregas finales." };
   }
 
-  const cliente = await clienteDeMiCarpeta(carpetaId);
-  if (!cliente) return { ok: false, motivo: "No encontré el cliente de esta carpeta." };
+  const cliente = cual.cliente;
 
   // Primero Drive, fuera de la transición: mover un archivo tiene efecto y la
   // transición puede reintentarse.
@@ -976,7 +1043,23 @@ export async function pasarAFinales(
     };
   });
   if ("abort" in anotado) {
-    await devolverDesdeFinales(cliente.id, aprobada, carpetaId);
+    const vuelta = await devolverDesdeFinales(cliente.id, aprobada, carpetaId);
+    // **Si no pudo volver, que se sepa.** La pieza quedó reabierta y el
+    // archivo en «Entregas finales»: el portal no se lo muestra al cliente que
+    // tiene que revisarlo. Sin una línea en la historia y en el mensaje, nadie
+    // se entera hasta que el cliente pregunta.
+    if (!vuelta.movida) {
+      await cambiarPieza<never>(carpetaId, piezaId, (actual) => ({
+        commit: anotar(actual, "no_se_pudo_devolver", "La aplicación", vuelta.motivo),
+      }));
+      revalidatePath("/gestion", "layout");
+      return {
+        ok: false,
+        motivo:
+          `${anotado.abort} Y el archivo quedó en «Entregas finales»: no se pudo ` +
+          `devolver a su carpeta (${vuelta.motivo}). Movelo a mano en Drive.`,
+      };
+    }
     revalidatePath("/gestion", "layout");
     return { ok: false, motivo: anotado.abort };
   }
@@ -1264,6 +1347,7 @@ export async function editarDelEquipo(_previo: unknown, formulario: FormData) {
 
   const persona = (await elEquipo()).find((p) => p.id === id);
   if (!persona) return { ok: false as const, motivo: "Esa persona no está." };
+  if (!(await puedoAdministrarA(persona))) return NO_LA_ADMINISTRAS;
   if (nombre.length < 2) return { ok: false as const, motivo: "Falta el nombre." };
 
   // **Sin correo no entra nunca.** Entrar busca por correo, así que una ficha
@@ -1305,11 +1389,19 @@ export async function editarDelEquipo(_previo: unknown, formulario: FormData) {
   // y entraba con su nombre. Ahora la cuenta vuelve a estar como recién dada de
   // alta: con un código nuevo, que se ve en Admin, y sus sesiones abiertas
   // dejan de valer.
+  //
+  // **Los links de «olvidé» se anulan siempre que cambia el correo, también
+  // si es la propia.** Un link pedido con el correo viejo sigue en esa bandeja,
+  // que puede ser justo la que se quiso dejar atrás. La contraseña y el código
+  // sí se tocan solo con otra persona: a una misma no tiene sentido dejarla
+  // afuera por corregirse el correo.
   const cambioDeCorreo = correo.toLowerCase() !== persona.correo.trim().toLowerCase();
-  if (cambioDeCorreo && (await quienSoy())?.id !== id) {
-    await sacarClave(id);
-    await anularLinksDe(id);
-    await renovarCodigoDeAlta(id);
+  if (cambioDeCorreo) {
+    if ((await quienSoy())?.id !== id) {
+      await sacarClave(id);
+      await renovarCodigoDeAlta(id);
+    }
+    await anularLinksSinFrenar(id);
   }
 
   revalidatePath("/gestion", "layout");
@@ -1328,16 +1420,18 @@ export async function reiniciarClaveDePersona(_previo: unknown, formulario: Form
   if (!(await puedoVer("admin"))) return NO_ES_TUYO;
 
   const id = String(formulario.get("id") ?? "");
-  if (!(await elEquipo()).some((p) => p.id === id)) {
-    return { ok: false as const, motivo: "Esa persona no está." };
-  }
+  const persona = (await elEquipo()).find((p) => p.id === id);
+  if (!persona) return { ok: false as const, motivo: "Esa persona no está." };
+  if (!(await puedoAdministrarA(persona))) return NO_LA_ADMINISTRAS;
 
   await sacarClave(id);
-  await anularLinksDe(id);
-  await darPorAtendido(id);
   // Vuelve a estar «sin contraseña», y sin código cualquiera que sepa su
   // correo podría entrar antes que ella. El de antes, si quedaba, no sirve.
+  // **Va antes que los links**: si anularlos falla, la cuenta igual queda con
+  // un código nuevo y no abierta a quien llegue primero.
   await renovarCodigoDeAlta(id);
+  await anularLinksSinFrenar(id);
+  await darPorAtendido(id);
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
 }
@@ -1352,9 +1446,9 @@ export async function generarCodigoDeAlta(_previo: unknown, formulario: FormData
   if (!(await puedoVer("admin"))) return NO_ES_TUYO;
 
   const id = String(formulario.get("id") ?? "");
-  if (!(await elEquipo()).some((p) => p.id === id)) {
-    return { ok: false as const, motivo: "Esa persona no está." };
-  }
+  const persona = (await elEquipo()).find((p) => p.id === id);
+  if (!persona) return { ok: false as const, motivo: "Esa persona no está." };
+  if (!(await puedoAdministrarA(persona))) return NO_LA_ADMINISTRAS;
 
   await renovarCodigoDeAlta(id);
   revalidatePath("/gestion", "layout");
@@ -1365,17 +1459,47 @@ export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {
   if (!(await puedoVer("admin"))) return NO_ES_TUYO;
 
   const id = String(formulario.get("id") ?? "");
+  const persona = (await elEquipo()).find((p) => p.id === id);
+  if (!persona) return { ok: false as const, motivo: "Esa persona no está." };
+  // Sacar a alguien del equipo no da su cuenta, pero sí deja a la agencia sin
+  // una persona que llega a más de lo que quien lo hace puede reponer.
+  if (!(await puedoAdministrarA(persona))) return NO_LA_ADMINISTRAS;
 
   const sinAdmin = await dejariaSinAdmin(id, []);
   if (sinAdmin) return sinAdmin;
 
   // Y con ella su contraseña: dejarla sería dejar abierta una puerta a nombre
-  // de alguien que ya no está.
+  // de alguien que ya no está. El código se borra con la ficha, en
+  // `sacarDelEquipo`; los links van después y no frenan lo demás.
   await sacarClave(id);
-  await anularLinksDe(id);
   await sacarDelEquipo(id);
+  await anularLinksSinFrenar(id);
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
+}
+
+/**
+ * Lo que contesta una acción del equipo sobre alguien que llega a más
+ * clientes que quien la manda. Ver `puedoAdministrarA`.
+ */
+const NO_LA_ADMINISTRAS = {
+  ok: false as const,
+  motivo: "No podés administrar a alguien que llega a más clientes que vos.",
+};
+
+/**
+ * Anula los links de «olvidé» de alguien sin que una falla tire el resto.
+ *
+ * **Es lo último que se hace, y lo menos grave si falla.** Un link vence solo
+ * a la media hora; una contraseña que no se sacó o un código que no se renovó,
+ * no. Si anularlos tiraba la acción entera, lo importante quedaba a medias.
+ */
+async function anularLinksSinFrenar(id: string): Promise<void> {
+  try {
+    await anularLinksDe(id);
+  } catch (error) {
+    console.error("No se pudieron anular los links de restablecer", error);
+  }
 }
 
 /** Lo que contesta `alcanceDelFormulario` cuando se pide «todos» sin tenerlo. */

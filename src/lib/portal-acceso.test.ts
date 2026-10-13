@@ -14,10 +14,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { memoriaDePruebas } = await import("@/lib/almacen/enMemoria");
 vi.mock("@/lib/almacen", async () => (await import("@/lib/almacen/enMemoria")).memoriaDePruebas);
 
+/** El cliente de prueba. `tagDesde` se cambia en la prueba de cambiar el tag. */
+const elCliente: { id: string; nombre: string; habilitado: boolean; token: string; tag: string; tagDesde?: number } = {
+  id: "cli",
+  nombre: "Cafe Otono",
+  habilitado: true,
+  token: "token-del-cliente",
+  tag: "t",
+};
 vi.mock("@/lib/clientes", () => ({
-  clientesHabilitados: vi.fn(async () => [
-    { id: "cli", nombre: "Cafe Otono", habilitado: true, token: "token-del-cliente", tag: "t" },
-  ]),
+  clientesHabilitados: vi.fn(async () => [{ ...elCliente }]),
 }));
 vi.mock("@/lib/google", () => ({
   subcarpetasDe: vi.fn(async (id: string) =>
@@ -37,12 +43,15 @@ const { linkDeCarpeta, mostrarUOcultar } = await import("@/lib/ajustes");
 async function galletasDe(...tokens: string[]) {
   const frasco = new Map<string, { value: string }>();
   for (const token of tokens) {
-    frasco.set(await nombreDeGalleta(token), { value: await valorDeGalleta(token) });
+    frasco.set(await nombreDeGalleta(token), {
+      value: await valorDeGalleta(token, elCliente.tagDesde),
+    });
   }
   return { get: (nombre: string) => frasco.get(nombre) };
 }
 
 beforeEach(() => {
+  delete elCliente.tagDesde;
   const ajustes = memoriaDePruebas.ver("ajustes");
   for (const k of Object.keys(ajustes)) delete ajustes[k];
 });
@@ -83,5 +92,20 @@ describe("dos links de carpeta del mismo cliente", () => {
     const entrada = await entradaDe(await galletasDe(tSept, tOct));
     expect(entrada?.carpeta).toBe("oct");
     expect(entrada?.carpetas).toEqual(["oct"]);
+  });
+});
+
+// **Desde un link de carpeta el cliente se sabe después**, y la firma se
+// verifica con el tag de ese cliente: cambiarle el tag echa también a quien
+// entró por una carpeta, sin margen de relojes.
+describe("cambiarle el tag al cliente corta los links de carpeta", () => {
+  it("la galleta firmada con el tag anterior ya no abre la carpeta", async () => {
+    elCliente.tagDesde = Date.now() - 60_000;
+    const token = await linkDeCarpeta("sept");
+    const galletas = await galletasDe(token);
+    expect((await entradaDe(galletas))?.carpeta).toBe("sept");
+
+    elCliente.tagDesde = Date.now();
+    expect(await entradaDe(galletas)).toBeNull();
   });
 });

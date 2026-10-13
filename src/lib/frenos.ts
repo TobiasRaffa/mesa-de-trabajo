@@ -107,22 +107,55 @@ export async function intentarYFrenar(quienEscrito: string, limite: Limite): Pro
  * cada pedido —está bien contra quien prueba contraseñas— pero para un cupo
  * de correos eso permitía bloquear a alguien para siempre con un pedido por
  * día. Acá el período arranca con el primer envío y termina cuando termina.
+ *
+ * **Reserva y contesta en un solo paso**, adentro de `cambiar`. Eran dos —un
+ * «¿hay cupo?» y, después de mandar, un «gastalo»—, y entre los dos una
+ * ráfaga de pedidos a la vez leía la misma cuenta baja y mandaba de más: el
+ * mismo agujero que ya se había cerrado en `intentarYFrenar`. Ahora se toma
+ * el lugar antes de usarlo; si después el envío no sale, se devuelve con
+ * `devolverCupo`.
+ *
+ * Si no se pudo contar, contesta que no hay lugar: un correo que no sale es
+ * mejor que un cupo que no frena.
  */
-export async function hayCupo(quienEscrito: string, limite: Limite): Promise<boolean> {
-  const cuenta = await almacen.uno(acotada(quienEscrito));
-  return !cuenta || cuenta.hasta < Date.now() || cuenta.cuantos < limite.tope;
+export async function reservarCupo(quienEscrito: string, limite: Limite): Promise<boolean> {
+  const ahora = Date.now();
+  // `cambiar` puede correr la función más de una vez; esto queda con lo que
+  // vio la última, que es la que quedó guardada.
+  let habia = false;
+  try {
+    await almacen.cambiar(acotada(quienEscrito), (actual) => {
+      if (actual && actual.hasta >= ahora) {
+        habia = actual.cuantos < limite.tope;
+        return habia ? { cuantos: actual.cuantos + 1, hasta: actual.hasta } : actual;
+      }
+      habia = limite.tope > 0;
+      return habia ? { cuantos: 1, hasta: ahora + limite.espera } : actual;
+    });
+  } catch (error) {
+    console.warn("[frenos] no se pudo reservar el cupo, no se usa:", quienEscrito, error);
+    return false;
+  }
+  return habia;
 }
 
-/** Anota un uso del cupo (después de usarlo de verdad). */
-export async function gastarCupo(quienEscrito: string, limite: Limite): Promise<void> {
+/**
+ * Devuelve un lugar que se reservó con `reservarCupo` y al final no se usó.
+ *
+ * **No corre el período**: si la ventana ya venció, no hay nada que devolver.
+ * Y no baja de cero. Si falla, se queda con el lugar gastado: es lo seguro, y
+ * el período vence solo.
+ */
+export async function devolverCupo(quienEscrito: string): Promise<void> {
   const ahora = Date.now();
   await almacen
-    .cambiar(acotada(quienEscrito), (actual) =>
-      actual && actual.hasta >= ahora
-        ? { cuantos: actual.cuantos + 1, hasta: actual.hasta }
-        : { cuantos: 1, hasta: ahora + limite.espera }
-    )
-    .catch(() => undefined);
+    .cambiar(acotada(quienEscrito), (actual) => {
+      if (!actual || actual.hasta < ahora) return actual;
+      return actual.cuantos > 1 ? { cuantos: actual.cuantos - 1, hasta: actual.hasta } : undefined;
+    })
+    .catch((error) => {
+      console.warn("[frenos] no se pudo devolver el cupo:", quienEscrito, error);
+    });
 }
 
 /** Entró bien: la cuenta se va. */

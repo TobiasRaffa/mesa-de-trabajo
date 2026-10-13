@@ -26,7 +26,7 @@ describe("el tag de un cliente y quien ya había entrado", () => {
 
   it("una galleta de antes del cambio ya no abre", async () => {
     const cliente = await clientePorId("cli");
-    const valor = await valorDeGalleta(cliente!.token, Date.now() - 60_000);
+    const valor = await valorDeGalleta(cliente!.token, cliente!.tagDesde, Date.now() - 60_000);
     await ponerTag("cli", "otro-tag");
     const ahora = await clientePorId("cli");
     expect(await galletaValida(ahora!.token, valor, ahora!.tagDesde)).toBe(false);

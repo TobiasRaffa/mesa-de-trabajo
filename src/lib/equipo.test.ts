@@ -81,6 +81,16 @@ describe("se compara como lo escribe una persona", () => {
     expect(await codigoDeAltaDe(id)).toBeNull();
     expect(await codigoDeAltaCorrecto(id, "")).toBe(false);
   });
+
+  // El de la primera admin se carga a mano por SQL: uno hecho solo de guiones
+  // o espacios queda vacío al normalizarlo, y no puede abrir con un campo vacío.
+  it("uno guardado que normalizado queda vacío no abre con nada", async () => {
+    const { id } = await sumarAlEquipo({ correo: "nari@prueba.local", rol: "diseno" });
+    guardado[id] = { ...(guardado[id] as object), codigoDeAlta: " - " };
+
+    expect(await codigoDeAltaCorrecto(id, "")).toBe(false);
+    expect(await codigoDeAltaCorrecto(id, "-")).toBe(false);
+  });
 });
 
 describe("el código sobrevive a lo que no lo toca", () => {

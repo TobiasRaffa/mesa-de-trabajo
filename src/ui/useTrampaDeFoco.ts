@@ -33,6 +33,27 @@ const ENFOCABLES = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+/**
+ * La ficha de cada ventana abierta, por su elemento. Es lo que deja preguntar
+ * desde afuera si una ventana es la de arriba (ver `esLaVentanaDeArriba`).
+ */
+const fichas = new WeakMap<HTMLElement, Ficha>();
+
+/**
+ * Si la ventana dibujada en ese elemento es la que tiene que atender el
+ * teclado.
+ *
+ * **Para lo que escucha teclas además de Escape y Tab**, como las flechas de
+ * la ventana del trabajo. Preguntaban a qué diálogo pertenecía el foco, y el
+ * foco a veces cae en `body` —después de cerrar un desplegable, de tocar un
+ * texto—: ahí no pertenecía a ninguno y las flechas dejaban de andar. La pila
+ * sabe cuál está arriba aunque el foco no esté en ninguna.
+ */
+export function esLaVentanaDeArriba(elemento: HTMLElement | null): boolean {
+  const ficha = elemento ? fichas.get(elemento) : undefined;
+  return ficha !== undefined && esLaDeArriba(ficha);
+}
+
 const enfocablesDe = (contenedor: HTMLElement) =>
   Array.from(contenedor.querySelectorAll<HTMLElement>(ENFOCABLES));
 
@@ -49,6 +70,7 @@ export function useTrampaDeFoco<T extends HTMLElement>(alCerrar: () => void) {
 
     const mia = abrir();
     ficha.current = mia;
+    fichas.set(contenedor, mia);
 
     const veniaDe = document.activeElement as HTMLElement | null;
 
@@ -69,6 +91,7 @@ export function useTrampaDeFoco<T extends HTMLElement>(alCerrar: () => void) {
 
     return () => {
       cerrar(mia);
+      fichas.delete(contenedor);
       ficha.current = null;
       // Devolver el foco a donde estaba es lo que hace que cerrar un diálogo
       // no se sienta como caerse a la nada.

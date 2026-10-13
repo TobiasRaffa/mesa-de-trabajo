@@ -10,15 +10,38 @@
 // familia, no de otra mano.
 
 //
-// Tiene un solo tono, tinta, porque es el único que se usa: los otros que
-// tuvo no los pedía ninguna pantalla. Si un día hace falta otro, se agrega
-// cuando aparezca quién lo use.
+// **Un tono por lo que dice, una sola forma.** Tuvo uno solo, tinta, hasta
+// que en el árbol aparecieron al lado de «Sin acceso» y «Oculta» los otros
+// rótulos —«Falta la clave», «Reservada», «Calendario», las alertas de un
+// archivo— dibujados cada uno como un rectángulo recto con otra letra. En el
+// mismo renglón, dos formas se leen como de dos manos. El color dice qué tipo
+// de cosa es; la forma, que son de la misma familia.
 
 import type { ReactNode } from "react";
 
-export function Pastilla({ children }: { children: ReactNode }) {
+const TONOS = {
+  tinta: "bg-tinta text-lienzo",
+  /** Algo que falta hacer, como la clave de un cliente. */
+  espera: "bg-espera-borde text-tinta",
+  /** Algo raro que hay que mirar: un nombre repetido, una vuelta atrasada. */
+  alerta: "bg-alerta-tenue text-alerta",
+  /** Un dato, sin urgencia: reservada, en finales. */
+  apagado: "bg-hueco text-apagado",
+  /** Un modo prendido, como el calendario de una carpeta. */
+  acento: "bg-acento-tenue text-acento",
+} as const;
+
+export function Pastilla({
+  children,
+  tono = "tinta",
+}: {
+  children: ReactNode;
+  tono?: keyof typeof TONOS;
+}) {
   return (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-tinta px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider text-lienzo">
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider ${TONOS[tono]}`}
+    >
       {children}
     </span>
   );

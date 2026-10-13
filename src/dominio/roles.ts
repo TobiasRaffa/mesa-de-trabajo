@@ -171,6 +171,22 @@ export const alcanzaA = (alcance: Alcance, clienteId: string): boolean =>
 export const recortaA = <T extends { id: string }>(alcance: Alcance, cuales: T[]): T[] =>
   alcance === "todos" ? cuales : cuales.filter((c) => alcance.includes(c.id));
 
+/**
+ * Si quien llega a `mio` puede administrar a alguien que llega a `suyo`.
+ *
+ * **Administrar a alguien es poder entrar como esa persona.** Reiniciarle la
+ * contraseña o cambiarle el correo deja la cuenta con un código de alta que se
+ * lee en Admin: quien lo ve, entra con su nombre. Si esa persona llega a más
+ * clientes, entrar como ella es saltarse el alcance propio. Por eso solo se
+ * administra a quien llega a lo mismo o a menos: «todos» administra a
+ * cualquiera, y a quien tiene «todos» solo lo administra otro «todos».
+ */
+export const abarca = (mio: Alcance, suyo: Alcance): boolean => {
+  if (mio === "todos") return true;
+  if (suyo === "todos") return false;
+  return suyo.every((id) => mio.includes(id));
+};
+
 /** Si el alcance guardado tiene forma de alcance. */
 export const esAlcance = (v: unknown): v is Alcance =>
   v === "todos" || (Array.isArray(v) && v.every((x) => typeof x === "string"));

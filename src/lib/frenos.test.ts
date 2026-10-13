@@ -49,7 +49,9 @@ vi.mock("@/lib/almacen", () => {
   };
 });
 
-const { frenado, olvidarErrores, intentarYFrenar } = await import("@/lib/frenos");
+const { devolverCupo, frenado, olvidarErrores, intentarYFrenar, reservarCupo } = await import(
+  "@/lib/frenos"
+);
 
 const LIMITE = { tope: 3, espera: 60_000 };
 const QUIEN = "puerta:marina@cafe.test";
@@ -195,3 +197,38 @@ describe("intentarYFrenar cuenta y frena en un solo paso", () => {
     expect(guardado[QUIEN]).toBeUndefined();
   });
 })
+
+// El cupo de envíos: reservar y contestar en un solo paso. Con «¿hay cupo?» y
+// «gastalo» por separado, una ráfaga leía la cuenta baja y mandaba de más.
+describe("el cupo de envíos se reserva en un solo paso", () => {
+  const CUPO = { tope: 3, espera: 60 * 60_000 };
+  const ENVIO = "envio:marina";
+
+  it("una ráfaga concurrente no reserva más que el tope", async () => {
+    const reservas = await Promise.all(
+      Array.from({ length: 10 }, () => reservarCupo(ENVIO, CUPO))
+    );
+    expect(reservas.filter(Boolean).length).toBe(CUPO.tope);
+    expect((guardado[ENVIO] as { cuantos: number }).cuantos).toBe(CUPO.tope);
+  });
+
+  it("devolver la reserva de un envío que no salió deja el lugar libre", async () => {
+    for (let i = 0; i < CUPO.tope; i++) expect(await reservarCupo(ENVIO, CUPO)).toBe(true);
+    expect(await reservarCupo(ENVIO, CUPO)).toBe(false);
+
+    await devolverCupo(ENVIO);
+    expect(await reservarCupo(ENVIO, CUPO)).toBe(true);
+  });
+
+  it("devolver no corre el período ni baja de cero", async () => {
+    expect(await reservarCupo(ENVIO, CUPO)).toBe(true);
+    const hasta = (guardado[ENVIO] as { hasta: number }).hasta;
+    expect(await reservarCupo(ENVIO, CUPO)).toBe(true);
+    await devolverCupo(ENVIO);
+    expect((guardado[ENVIO] as { hasta: number }).hasta).toBe(hasta);
+
+    await devolverCupo(ENVIO);
+    await devolverCupo(ENVIO);
+    expect(guardado[ENVIO]).toBeUndefined();
+  });
+});

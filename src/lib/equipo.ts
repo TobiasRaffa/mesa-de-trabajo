@@ -134,7 +134,12 @@ export async function codigoDeAltaCorrecto(id: string, escrito: string): Promise
   // **Lo guardado también se normaliza.** El de la primera persona admin se
   // carga a mano por SQL, y nada garantiza que venga sin guiones ni en
   // mayúsculas: comparado tal cual, el primer ingreso fallaba siempre.
-  const a = Buffer.from(normalizarCodigo(codigo));
+  const guardado = normalizarCodigo(codigo);
+  // **Uno que normalizado queda vacío no es un código.** Un « - » cargado a
+  // mano en la base, comparado con un campo vacío, daba «correcto»: la cuenta
+  // quedaba abierta para quien supiera el correo.
+  if (!guardado) return false;
+  const a = Buffer.from(guardado);
   const b = Buffer.from(normalizarCodigo(escrito));
   return a.length === b.length && timingSafeEqual(a, b);
 }

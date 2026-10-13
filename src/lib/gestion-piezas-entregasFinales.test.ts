@@ -10,7 +10,7 @@ vi.mock("@/lib/google", () => ({
 }));
 
 import { metadatosArchivo, moverArchivo, subcarpetasDe } from "@/lib/google";
-import { devolverDesdeFinales, moverAFinales } from "@/lib/entregasFinales";
+import { archivoAprobado, devolverDesdeFinales, moverAFinales } from "@/lib/entregasFinales";
 
 const carpetas = vi.mocked(subcarpetasDe);
 const metadatos = vi.mocked(metadatosArchivo);
@@ -39,7 +39,16 @@ describe("devolver desde «Entregas finales»", () => {
 
     const r = await devolverDesdeFinales("cli", "F", "t1");
     expect(r.movida).toBe(false);
+    // Reintentar no lo arregla: quien reabre tiene que poder seguir.
+    expect(r).toMatchObject({ permanente: true });
     expect(mover).not.toHaveBeenCalled();
+  });
+
+  it("si Drive tira un error, no es permanente: se puede reintentar", async () => {
+    metadatos.mockRejectedValue(new Error("Drive no contestó."));
+
+    const r = await devolverDesdeFinales("cli", "F", "t1");
+    expect(r).toMatchObject({ movida: false, permanente: false });
   });
 
   it("desde «Entregas finales» lo mueve a su carpeta", async () => {
@@ -81,5 +90,33 @@ describe("pasar a «Entregas finales»", () => {
 
     expect(await moverAFinales("cli", "F", "t1")).toEqual({ movida: true });
     expect(mover).not.toHaveBeenCalled();
+  });
+});
+
+describe("cuál archivo es el aprobado", () => {
+  const versiones = [
+    { numero: 1, id: "A" },
+    { numero: 2, id: "B" },
+    { numero: 2, id: "B-de-nuevo" },
+    { numero: 3, id: "C" },
+  ];
+
+  it("gana el archivo entregado, aunque otro diga ser la misma vuelta", () => {
+    expect(
+      archivoAprobado({ archivoEntregado: "B-de-nuevo", versionEntregada: 2 }, versiones, "C")
+    ).toBe("B-de-nuevo");
+  });
+
+  it("si el entregado ya no está, busca por número", () => {
+    expect(archivoAprobado({ archivoEntregado: "Z", versionEntregada: 1 }, versiones, "C")).toBe("A");
+    expect(archivoAprobado({ versionEntregada: 2 }, versiones, "C")).toBe("B");
+  });
+
+  it("con un número que no está, no inventa: no hay aprobado", () => {
+    expect(archivoAprobado({ versionEntregada: 7 }, versiones, "C")).toBeUndefined();
+  });
+
+  it("una pieza vieja, sin vuelta entregada, manda la última", () => {
+    expect(archivoAprobado({}, versiones, "C")).toBe("C");
   });
 });

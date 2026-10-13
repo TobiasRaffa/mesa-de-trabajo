@@ -19,20 +19,35 @@ Lo que hay que saber para arrancar:
 
 1. **No hay clave maestra para entrar.** La primera persona de Administración
    se carga directo en la base, con su correo y un **código de alta**. En
-   Supabase → SQL Editor (cambiá el correo, en minúsculas, y elegí un código de
-   ocho letras o números):
+   Supabase → SQL Editor (cambiá el correo, en minúsculas; el código **no lo
+   elegís vos**: lo genera la consulta):
 
    ```sql
    insert into documentos (coleccion, id, datos)
-   values (
-     'equipo',
-     'admin-1',
-     '{"id":"admin-1","nombre":"Administración","correo":"TU_CORREO","avisaDeTodo":true,"rol":"admin","sueltas":[],"clientes":"todos","codigoDeAlta":"K4TP8WN2"}'::jsonb
+   select 'equipo', 'admin-1', jsonb_build_object(
+     'id', 'admin-1',
+     'nombre', 'Administración',
+     'correo', 'TU_CORREO',
+     'avisaDeTodo', true,
+     'rol', 'admin',
+     'sueltas', '[]'::jsonb,
+     'clientes', 'todos',
+     'codigoDeAlta',
+       (select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+                                 get_byte(uuid_send(gen_random_uuid()), 0) % 32 + 1, 1), '')
+        from generate_series(1, 8))
    )
-   on conflict (coleccion, id) do update set datos = excluded.datos;
+   on conflict (coleccion, id) do update set datos = excluded.datos
+   returning datos->>'codigoDeAlta' as codigo_de_alta;
    ```
 
-   El `id` de la fila y el de adentro de `datos` tienen que ser el mismo.
+   **Usá el código que devuelve la consulta, enseguida; no copies ningún
+   ejemplo.** Un código escrito en este archivo lo puede leer cualquiera que
+   vea el repositorio, y es la cuenta de Administración hasta que elija su
+   contraseña. Son las mismas ocho letras y números que reparte la aplicación
+   (sin O ni 0, sin I ni 1), sacados al azar de `gen_random_uuid()`, que viene
+   con Postgres y no depende de ninguna extensión. El `id` de la fila y el de
+   adentro de `datos` tienen que ser el mismo.
 2. Esa persona abre `/gestion/entrar`, toca **«Es mi primera vez»**, escribe su
    correo, el código y la contraseña que elige. Desde ahí entra con correo y
    contraseña, y el código deja de servir.
@@ -108,20 +123,29 @@ entrado con la anterior.
 Puede pasar: la única administradora se olvidó la contraseña y el correo no le
 llega. **No borres todas las contraseñas**: sin clave maestra, eso deja a todo
 el equipo afuera. Lo que se hace es darle a ella un código de alta nuevo y
-sacarle la contraseña. En Supabase → SQL Editor (cambiá el correo y el código):
+sacarle la contraseña. En Supabase → SQL Editor (cambiá el correo, en los dos
+lugares; el código lo genera la consulta):
 
 ```sql
-update documentos
-set datos = jsonb_set(datos, '{codigoDeAlta}', '"NUEVO234"')
-where coleccion = 'equipo' and datos->>'correo' = 'CORREO_DE_LA_ADMIN';
-
 delete from documentos
 where coleccion = 'claves'
   and id = (select id from documentos
             where coleccion = 'equipo' and datos->>'correo' = 'CORREO_DE_LA_ADMIN');
+
+update documentos
+set datos = jsonb_set(datos, '{codigoDeAlta}', to_jsonb(
+  (select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+                            get_byte(uuid_send(gen_random_uuid()), 0) % 32 + 1, 1), '')
+   from generate_series(1, 8))))
+where coleccion = 'equipo' and datos->>'correo' = 'CORREO_DE_LA_ADMIN'
+returning datos->>'codigoDeAlta' as codigo_de_alta;
 ```
 
-Después entra con «Es mi primera vez», su correo y ese código.
+**Usá el código que devuelve la consulta, enseguida; no copies ningún
+ejemplo.** El `update` va último a propósito: el SQL Editor muestra lo que
+devuelve la última consulta, y eso es el código. Si no devuelve ninguna fila,
+el correo no coincide con nadie del equipo. Después entra con «Es mi primera
+vez», su correo y ese código.
 
 **Lo que esto cerró**, y era peor de lo que parecía: mientras la puerta estuvo
 sacada, una sola visita a `/gestion` dejaba una galleta de treinta días que las

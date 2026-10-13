@@ -5,7 +5,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { piezasDeLaCarpeta } = vi.hoisted(() => ({ piezasDeLaCarpeta: vi.fn() }));
+const { piezasDeLaCarpeta, devolverDesdeFinales, moverAFinales } = vi.hoisted(() => ({
+  piezasDeLaCarpeta: vi.fn(),
+  devolverDesdeFinales: vi.fn(),
+  moverAFinales: vi.fn(),
+}));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/almacen", async () => (await import("@/lib/almacen/enMemoria")).memoriaDePruebas);
@@ -18,12 +22,18 @@ vi.mock("@/lib/sesion", () => ({
 vi.mock("@/admin/datos/clientes", () => ({
   esCarpetaMia: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),
+  clienteDeMiCarpetaOFalla: vi.fn(async () => ({ id: "cliente" })),
   miCliente: vi.fn(async () => ({ id: "cliente" })),
   misCarpetas: vi.fn(async () => new Set<string>()),
   misClientes: vi.fn(async () => [{ id: "cliente" }]),
   todosMisClientes: vi.fn(async () => [{ id: "cliente" }]),
   esDeMisClientes: vi.fn(async () => true),
   misAvisos: vi.fn(async () => []),
+}));
+vi.mock("@/lib/entregasFinales", async (original) => ({
+  ...(await original<typeof import("@/lib/entregasFinales")>()),
+  devolverDesdeFinales,
+  moverAFinales,
 }));
 vi.mock("@/lib/piezas", async (original) => ({
   ...(await original<typeof import("@/lib/piezas")>()),
@@ -39,6 +49,8 @@ const piezas = memoriaDePruebas.ver("piezas");
 
 beforeEach(() => {
   memoriaDePruebas.vaciar();
+  devolverDesdeFinales.mockReset();
+  moverAFinales.mockReset();
   piezasDeLaCarpeta.mockResolvedValue([
     { id: "A", name: "stickers.jpg", mimeType: "image/jpeg" },
     { id: "B", name: "V2 stickers.jpg", mimeType: "image/jpeg" },
@@ -74,5 +86,74 @@ describe("reabrir una pieza aprobada", () => {
     expect(guardada.entregadaEl! >= antes, `entregadaEl quedó en ${guardada.entregadaEl}`).toBe(true);
     // Lo que el cliente tiene delante sigue siendo la vuelta que aprobó.
     expect(guardada.versionEntregada).toBe(2);
+  });
+});
+
+/** Una pieza aprobada y ya pasada a «Entregas finales». */
+const enFinales = () => ({
+  carpetaId: CARPETA,
+  estado: "final",
+  ronda: 1,
+  rondasExtra: 0,
+  cambios: [],
+  enviada: false,
+  mudada: true,
+  archivoMudado: "B",
+  entregadaEl: "2026-08-01T12:00:00.000Z",
+  versionEntregada: 2,
+  archivos: ["A", "B"],
+  historia: [],
+});
+
+type Guardada = {
+  estado: string;
+  mudada: boolean;
+  archivoMudado?: string;
+  historia: Array<{ que: string }>;
+};
+
+describe("reabrir una pieza que estaba en «Entregas finales»", () => {
+  it("si Drive falla de pasada, no la reabre y dice por qué", async () => {
+    piezas[PIEZA] = enFinales();
+    devolverDesdeFinales.mockResolvedValue({ movida: false, motivo: "Drive no contestó.", permanente: false });
+
+    const r = await reabrirPieza(CARPETA, PIEZA);
+
+    expect(r.ok).toBe(false);
+    const guardada = piezas[PIEZA] as Guardada;
+    expect(guardada.estado).toBe("final");
+    expect(guardada.mudada).toBe(true);
+  });
+
+  // **Esperar no arregla un archivo que ya no está ahí.** La pieza quedaba
+  // aprobada para siempre: cada intento de reabrirla contestaba lo mismo.
+  it("si el archivo ya no está en finales, la reabre igual, lo anota y lo avisa", async () => {
+    piezas[PIEZA] = enFinales();
+    devolverDesdeFinales.mockResolvedValue({
+      movida: false,
+      motivo: "El archivo ya no está en «Entregas finales».",
+      permanente: true,
+    });
+
+    const r = await reabrirPieza(CARPETA, PIEZA);
+
+    expect(r.ok).toBe(true);
+    expect(r.motivo).toContain("no se movió");
+    const guardada = piezas[PIEZA] as Guardada;
+    expect(guardada.estado).not.toBe("final");
+    expect(guardada.mudada).toBe(false);
+    expect(guardada.archivoMudado).toBeUndefined();
+    expect(guardada.historia.map((h) => h.que)).toContain("no_se_pudo_devolver");
+  });
+
+  it("devuelta a su carpeta: queda reabierta y fuera de finales", async () => {
+    piezas[PIEZA] = enFinales();
+    devolverDesdeFinales.mockResolvedValue({ movida: true });
+
+    const r = await reabrirPieza(CARPETA, PIEZA);
+
+    expect(r).toEqual({ ok: true, motivo: "La pieza volvió a manos del cliente." });
+    expect((piezas[PIEZA] as Guardada).mudada).toBe(false);
+    expect(moverAFinales).not.toHaveBeenCalled();
   });
 });

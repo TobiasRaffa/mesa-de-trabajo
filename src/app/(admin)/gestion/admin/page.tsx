@@ -18,6 +18,7 @@ import { FilaDePersona, SumarPersona } from "@/admin/Equipo";
 import { correoConfigurado } from "@/lib/correo";
 import { codigoDeAltaDe, codigoLegible, elEquipo } from "@/lib/equipo";
 import { tieneClave } from "@/lib/claves";
+import { puedoAdministrarA } from "@/lib/sesion";
 import { quienesNoPuedenEntrar } from "@/lib/olvidos";
 import { enCastellano } from "@/dominio/texto";
 
@@ -46,13 +47,22 @@ export default async function Admin() {
   // de abrir nada.
   const esperando = await quienesNoPuedenEntrar();
 
+  // **A quiénes puede administrar quien mira.** Un código de alta es la cuenta
+  // entera de esa persona hasta que elija contraseña: mostrárselo a alguien
+  // que llega a menos clientes que ella es dejarlo entrar con su nombre. Las
+  // acciones lo rechazan igual; acá no se lee ni se dibuja.
+  const administrables = new Set(
+    (await Promise.all(gente.map(async (p) => ((await puedoAdministrarA(p)) ? p.id : null))))
+      .filter((id): id is string => id !== null)
+  );
+
   // El código con el que entra cada persona que todavía no tiene contraseña.
   // Se lee acá y no viaja en `Persona`: esta pantalla es de Admin, y es la
   // única que lo muestra.
   const codigos = new Map<string, string | null>(
     await Promise.all(
       gente
-        .filter((p) => !conClave.has(p.id))
+        .filter((p) => !conClave.has(p.id) && administrables.has(p.id))
         .map(async (p): Promise<[string, string | null]> => {
           const codigo = await codigoDeAltaDe(p.id);
           return [p.id, codigo ? codigoLegible(codigo) : null];
@@ -163,6 +173,7 @@ export default async function Admin() {
                 persona={persona}
                 tieneClave={conClave.has(persona.id)}
                 codigoDeAlta={codigos.get(persona.id) ?? null}
+                puedoAdministrar={administrables.has(persona.id)}
                 pidioOtraClave={Boolean(esperando[persona.id])}
                 // Para poder elegir a cuáles llega. Va el nombre porque el
                 // identificador de Drive no le dice nada a nadie.

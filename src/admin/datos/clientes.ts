@@ -25,7 +25,11 @@ import {
   todosLosClientes,
   type Cliente,
 } from "@/lib/clientes";
-import { carpetasConSuCliente, clienteDeCarpeta } from "@/lib/carpetas";
+import {
+  carpetasConSuCliente,
+  clienteDeCarpeta,
+  clienteDeCarpetaOFalla,
+} from "@/lib/carpetas";
 import { cadenaHasta, cuelgaDeAlguna } from "@/lib/permisos";
 import { miAlcance, quienSoy } from "@/lib/sesion";
 import { losAvisos, loVio, type AvisoMio } from "@/lib/avisos";
@@ -81,6 +85,20 @@ export async function miCliente(id: string): Promise<Cliente | null> {
  */
 export async function clienteDeMiCarpeta(carpetaId: string): Promise<Cliente | null> {
   const cliente = await clienteDeCarpeta(carpetaId, { comoAgencia: true });
+  if (!cliente) return null;
+  return recortaA(await miAlcance(), [cliente]).length === 1 ? cliente : null;
+}
+
+/**
+ * Lo mismo que `clienteDeMiCarpeta`, pero si Drive no contestó **tira el
+ * error** en vez de contestar `null`.
+ *
+ * Es para quien tiene que poder decir «Drive no contestó» en lugar de «no
+ * existe» (ver `laPieza` en las acciones). Para autorizar sigue alcanzando con
+ * la otra: ante la duda, no.
+ */
+export async function clienteDeMiCarpetaOFalla(carpetaId: string): Promise<Cliente | null> {
+  const cliente = await clienteDeCarpetaOFalla(carpetaId, { comoAgencia: true });
   if (!cliente) return null;
   return recortaA(await miAlcance(), [cliente]).length === 1 ? cliente : null;
 }

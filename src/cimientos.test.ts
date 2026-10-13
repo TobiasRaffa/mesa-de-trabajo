@@ -864,6 +864,7 @@ describe("las puertas", () => {
       "todosLosClientes",
       "clientePorId",
       "clienteDeCarpeta",
+      "clienteDeCarpetaOFalla",
       "esCarpetaDelCliente",
       // El mapa entero de carpetas a clientes: sin recortar, como todo lo de
       // ese módulo.

@@ -67,7 +67,7 @@ import {
   IconoDrive,
   IconoFlecha,
 } from "@/ui/Icono";
-import { useTrampaDeFoco } from "@/ui/useTrampaDeFoco";
+import { esLaVentanaDeArriba, useTrampaDeFoco } from "@/ui/useTrampaDeFoco";
 import {
   ControlDeVentana,
   ENLACE_DE_VENTANA,
@@ -294,7 +294,9 @@ export function ResumenDeTrabajo({
       if (donde === "INPUT" || donde === "SELECT" || donde === "TEXTAREA") return;
       // Con otra ventana encima (Configurar, una confirmación), las flechas son
       // de esa ventana: cambiar la pieza de abajo la desmontaba en la cara.
-      if (document.activeElement?.closest('[role="dialog"]') !== marco.current) return;
+      // **Lo decide la pila, no el foco.** Mirando a qué diálogo pertenecía el
+      // foco, las flechas dejaban de andar cuando el foco caía en `body`.
+      if (!esLaVentanaDeArriba(marco.current)) return;
       e.preventDefault();
       ir(e.key === "ArrowLeft" ? -1 : 1);
     };

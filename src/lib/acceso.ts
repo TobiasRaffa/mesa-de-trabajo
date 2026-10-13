@@ -141,47 +141,91 @@ export async function nombreDeGalleta(token: string): Promise<string> {
 }
 
 /**
- * El valor de la galleta: **cuándo entró, y la firma de eso**.
+ * Cuánto dura la galleta del portal, en segundos: un mes. Lo suficiente para
+ * no pedirle el tag en cada revisión.
  *
- * La fecha está para que cambiar el tag de un cliente eche a quien ya había
- * entrado: una galleta de antes del tag actual deja de valer (`tagDesde`).
- * Sin fecha, quien conoció la clave seguía adentro hasta treinta días.
+ * Vive acá y no en la acción que la pone porque la usan los dos lados: la
+ * acción le pone ese `maxAge`, y `emitidaDeGalleta` rechaza una galleta más
+ * vieja que eso aunque el navegador la siga mandando —el `maxAge` lo cumple
+ * el navegador, no el servidor—.
  */
-export async function valorDeGalleta(token: string, ahora = Date.now()): Promise<string> {
+export const DURACION_DE_GALLETA = 60 * 60 * 24 * 30;
+
+/**
+ * Cuánto puede venir del futuro una galleta: relojes de máquinas distintas.
+ * Más que esto no es un reloj atrasado, es una galleta que no armamos hoy.
+ */
+const DEL_FUTURO = 60;
+
+/**
+ * El valor de la galleta: **cuándo entró, y la firma de eso y del tag**.
+ *
+ * **La firma lleva adentro desde cuándo vale el tag (`tagDesde`).** Cambiarle
+ * el tag a un cliente tiene que echar a quien ya había entrado. Antes eso se
+ * decidía comparando la fecha de la galleta con la del tag, con dos segundos
+ * de margen por relojes distintos: una galleta emitida en esos dos segundos,
+ * con el tag viejo, seguía valiendo. Ahora se firma con el `tagDesde` del
+ * momento, y se verifica con el de ahora: si el tag cambió, la firma no da, por
+ * construcción y sin margen.
+ */
+export async function valorDeGalleta(
+  token: string,
+  tagDesde?: number,
+  ahora = Date.now()
+): Promise<string> {
   const emitida = Math.floor(ahora / 1000);
-  return `${emitida}.${await firmaDeEntrada(token, emitida)}`;
+  return `${emitida}.${await firmaDeEntrada(token, emitida, tagDesde)}`;
 }
 
-async function firmaDeEntrada(token: string, emitida: number): Promise<string> {
+async function firmaDeEntrada(
+  token: string,
+  emitida: number,
+  tagDesde: number | undefined
+): Promise<string> {
   return createHmac("sha256", await secreto())
-    .update(`entro:${token}:${emitida}`)
+    .update(`entro:${token}:${emitida}:${tagDesde ?? 0}`)
     .digest("base64url");
 }
 
 /**
- * Compara en tiempo constante.
+ * Si la galleta la firmamos nosotros, para este link y para el tag de hoy.
  *
- * Comparar con `===` tarda distinto según cuántos caracteres coinciden, y esa
- * diferencia se puede medir para ir adivinando la firma de a un carácter.
+ * Compara en tiempo constante: comparar con `===` tarda distinto según cuántos
+ * caracteres coinciden, y esa diferencia se puede medir para ir adivinando la
+ * firma de a un carácter.
  */
 export async function galletaValida(
   token: string,
   valor: string | undefined,
-  /** Desde cuándo vale el tag del cliente: lo de antes no entra. */
-  tagDesde = 0
+  /** Desde cuándo vale el tag del cliente, **el de ahora**: lo de antes no entra. */
+  tagDesde?: number
 ): Promise<boolean> {
-  const emitida = await emitidaDeGalleta(token, valor);
-  // Dos segundos de margen por relojes de máquinas distintas (ver `sesion.ts`).
-  return emitida !== null && emitida >= Math.floor(tagDesde / 1000) - 2;
+  return (await emitidaDeGalleta(token, valor, tagDesde)) !== null;
 }
 
-/** Cuándo se emitió la galleta, si la firmamos nosotros. `null` si no vale. */
-async function emitidaDeGalleta(token: string, valor: string | undefined): Promise<number | null> {
+/**
+ * Cuándo se emitió la galleta, si la firmamos nosotros con este tag. `null` si
+ * no vale.
+ *
+ * **La fecha también se mira, aunque esté bien firmada.** Una de más de un mes
+ * es una que el navegador debería haber tirado: el servidor no le cree al
+ * `maxAge`. Y una que viene de más de un minuto en el futuro no la armó este
+ * servidor en un día normal.
+ */
+async function emitidaDeGalleta(
+  token: string,
+  valor: string | undefined,
+  tagDesde: number | undefined,
+  ahora = Date.now()
+): Promise<number | null> {
   if (!valor) return null;
   const [enTexto, firma] = valor.split(".");
   const emitida = Number(enTexto);
   if (!firma || !Number.isInteger(emitida)) return null;
-  const a = Buffer.from(await firmaDeEntrada(token, emitida));
+  const segundos = Math.floor(ahora / 1000);
+  if (emitida > segundos + DEL_FUTURO) return null;
+  if (segundos - emitida > DURACION_DE_GALLETA) return null;
+  const a = Buffer.from(await firmaDeEntrada(token, emitida, tagDesde));
   const b = Buffer.from(firma);
   return a.length === b.length && timingSafeEqual(a, b) ? emitida : null;
 }
@@ -295,8 +339,20 @@ export async function entradaDe(
 
   for (const [token, carpetaId] of Object.entries(await carpetasConLink())) {
     const valor = galletas.get(await nombreDeGalleta(token))?.value;
-    const emitida = await emitidaDeGalleta(token, valor);
-    if (emitida === null) continue;
+    if (!valor) continue;
+
+    // **La firma se verifica con el tag del cliente candidato.** Desde un link
+    // de carpeta el cliente se sabe recién después, así que se prueba con el
+    // `tagDesde` de cada uno —son firmas, no tocan Drive— y Drive solo
+    // confirma la carpeta para los que dan. Una galleta de antes de que le
+    // cambiaran la clave al cliente no da con ninguno.
+    const posibles: Cliente[] = [];
+    for (const cliente of suCliente ? [suCliente] : clientes) {
+      if ((await emitidaDeGalleta(token, valor, cliente.tagDesde)) !== null) {
+        posibles.push(cliente);
+      }
+    }
+    if (posibles.length === 0) continue;
 
     // **Una carpeta apagada no abre, tampoco con la galleta puesta.** La
     // puerta ya lo cortaba, pero esto es lo que miran las acciones y `/api`:
@@ -304,14 +360,11 @@ export async function entradaDe(
     // escribiendo en el chat y aprobando, con la carpeta ya apagada.
     if (!(await ajustesDe(carpetaId)).visible) continue;
 
-    const candidatos: Cliente[] = suCliente ? [suCliente] : clientes;
-    for (const cliente of candidatos) {
+    for (const cliente of posibles) {
       try {
         if (!hijasDe.has(cliente.id)) hijasDe.set(cliente.id, subcarpetasDe(cliente.id));
         const carpetas = await hijasDe.get(cliente.id)!;
         if (carpetas.some((c) => c.id === carpetaId)) {
-          // Entró antes de que le cambiaran la clave al cliente: ya no vale.
-          if (emitida < Math.floor((cliente.tagDesde ?? 0) / 1000) - 2) break;
           suCliente = cliente;
           suyas.push(carpetaId);
           break;

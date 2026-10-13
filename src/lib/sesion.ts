@@ -36,7 +36,7 @@ import {
   seccionesDePersona,
   type Persona,
 } from "@/lib/equipo";
-import type { Alcance, Seccion } from "@/dominio/roles";
+import { abarca, type Alcance, type Seccion } from "@/dominio/roles";
 import { NOMBRE_DE_LA_AGENCIA } from "@/dominio/agencia";
 
 /** Cómo se firma lo que no lo manda una persona identificada. */
@@ -196,6 +196,19 @@ export async function puedoAlgunaDe(secciones: readonly Seccion[]): Promise<bool
  */
 export async function miAlcance(): Promise<Alcance> {
   return (await miSesion())?.clientes ?? [];
+}
+
+/**
+ * Si quien está usando esto puede administrar a esa persona del equipo.
+ *
+ * **Es lo que separa «entrar a Admin» de «entrar como cualquiera».** Un admin
+ * acotado a dos clientes le reiniciaba la contraseña a alguien que llega a
+ * todos, leía el código de alta nuevo en su fila y entraba con su nombre. Lo
+ * usan las acciones del equipo y la pantalla de Admin, que solo muestra los
+ * códigos de quien se puede administrar. La regla vive en `abarca`.
+ */
+export async function puedoAdministrarA(p: Persona): Promise<boolean> {
+  return abarca(await miAlcance(), p.clientes);
 }
 
 /**

@@ -604,11 +604,10 @@ function FilaCliente({
           {apagado && (
             <Pastilla>Sin acceso</Pastilla>
           )}
-          {!apagado && sinClave && (
-            <span className="bg-espera-borde px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-tinta">
-              Falta la clave
-            </span>
-          )}
+          {/* La misma pastilla que «Sin acceso», en el tono de lo que falta
+              hacer: al lado una de la otra, con dos formas, parecían de dos
+              pantallas distintas. */}
+          {!apagado && sinClave && <Pastilla tono="espera">Falta la clave</Pastilla>}
           <MensajesSinLeer cuantos={cliente.sinLeer} clienteId={cliente.id} />
         </div>
         <p className="mt-0.5 text-menudo text-apagado">
@@ -873,17 +872,13 @@ function FilaCarpeta({
             {carpeta.nombre}
           </button>
           {carpeta.reservada && (
-            <span className="bg-hueco px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-apagado">
-              Reservada
-            </span>
+            <Pastilla tono="apagado">Reservada</Pastilla>
           )}
           {oculta && (
             <Pastilla>Oculta</Pastilla>
           )}
           {CALENDARIO_ACTIVO && carpeta.vista === "calendario" && !oculta && !carpeta.reservada && (
-            <span className="bg-acento-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-acento">
-              Calendario
-            </span>
+            <Pastilla tono="acento">Calendario</Pastilla>
           )}
 
         </div>
@@ -1164,9 +1159,7 @@ function FilaArchivo({
             <Pastilla>Oculto</Pastilla>
           )}
           {archivo.mudada && (
-            <span className="text-micro font-extrabold uppercase tracking-wider text-apagado">
-              en finales
-            </span>
+            <Pastilla tono="apagado">en finales</Pastilla>
           )}
           {/* **Las dos alertas dicen qué hacer, en la fila.** Lo explicaban en
               un `title`, o sea solo si alguien dejaba el mouse quieto encima:
@@ -1175,29 +1168,19 @@ function FilaArchivo({
               que el renglón de más no cuesta nada cuando no están, y cuando
               están es justo lo que hace falta leer. */}
           {archivo.comparteNombre && (
-            <span className="bg-alerta-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-alerta">
-              nombre repetido
-            </span>
+            <Pastilla tono="alerta">nombre repetido</Pastilla>
           )}
           {archivo.vueltaAtrasada && (
-            <span className="bg-alerta-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-alerta">
-              vuelta atrasada
-            </span>
+            <Pastilla tono="alerta">vuelta atrasada</Pastilla>
           )}
           {archivo.entregadoPerdido && (
-            <span className="bg-alerta-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-alerta">
-              falta lo entregado
-            </span>
+            <Pastilla tono="alerta">falta lo entregado</Pastilla>
           )}
           {archivo.vueltaRepetida && (
-            <span className="bg-alerta-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-alerta">
-              vuelta repetida
-            </span>
+            <Pastilla tono="alerta">vuelta repetida</Pastilla>
           )}
           {archivo.saltoDeVuelta && (
-            <span className="bg-alerta-tenue px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-alerta">
-              número raro
-            </span>
+            <Pastilla tono="alerta">número raro</Pastilla>
           )}
           {/* **Lo que corre, y nada más.** El renglón decía las dos cuentas a
               la vez —«7 días · vence el 20 sept»— y son la misma: el plazo es

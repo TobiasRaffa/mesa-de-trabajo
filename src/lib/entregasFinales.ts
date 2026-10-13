@@ -26,17 +26,31 @@ type ResultadoDeMudanza =
   | { movida: false; motivo: string };
 
 /**
+ * Lo que contesta `devolverDesdeFinales`: lo mismo, y además si **reintentar
+ * lo arreglaría**.
+ *
+ * `permanente` es «Drive contestó, y lo que dijo no cambia por probar de
+ * nuevo»: el archivo no está en «Entregas finales», o el cliente no tiene esa
+ * carpeta. Quien reabre una pieza no puede quedarse esperando algo que no va a
+ * pasar: reabre igual y lo anota. Lo transitorio —Drive tiró un error— sí se
+ * reintenta, y ahí la pieza no se reabre.
+ */
+export type ResultadoDeDevolucion =
+  | { movida: true }
+  | { movida: false; motivo: string; permanente: boolean };
+
+/**
  * Lo que se contesta cuando Drive tiró un error en el medio.
  *
  * Es el «nunca lanza» de las dos mudanzas: el error se vuelve un motivo que
  * quien llama puede anotar en la historia de la pieza.
  */
 function noSePudo(error: unknown): ResultadoDeMudanza {
-  return {
-    movida: false,
-    motivo: error instanceof Error ? error.message : "Drive no contestó.",
-  };
+  return { movida: false, motivo: motivoDe(error) };
 }
+
+const motivoDe = (error: unknown): string =>
+  error instanceof Error ? error.message : "Drive no contestó.";
 
 /** El nombre exacto que se busca. Se compara sin distinguir mayúsculas. */
 const FINALES = "entregas finales";
@@ -108,7 +122,7 @@ export async function devolverDesdeFinales(
   clienteId: string,
   archivoId: string,
   carpetaDeTrabajo: string
-): Promise<ResultadoDeMudanza> {
+): Promise<ResultadoDeDevolucion> {
   try {
     // **Primero dónde está el archivo, después la carpeta de finales.** Al
     // revés, un archivo que alguien ya devolvió a mano —y después borró o
@@ -126,16 +140,47 @@ export async function devolverDesdeFinales(
 
     const finales = await carpetaDeFinales(clienteId);
     if (!finales) {
-      return { movida: false, motivo: "El cliente no tiene «Entregas finales»." };
+      return { movida: false, motivo: "El cliente no tiene «Entregas finales».", permanente: true };
     }
 
     if (!padres.includes(finales)) {
-      return { movida: false, motivo: "El archivo ya no está en «Entregas finales»." };
+      return {
+        movida: false,
+        motivo: "El archivo ya no está en «Entregas finales».",
+        permanente: true,
+      };
     }
 
     await moverArchivo(archivoId, finales, carpetaDeTrabajo);
     return { movida: true };
   } catch (error) {
-    return noSePudo(error);
+    // Es el «nunca lanza», y lo que tiró Drive puede ser de un momento.
+    return { movida: false, motivo: motivoDe(error), permanente: false };
   }
+}
+
+/**
+ * Cuál de los archivos de una pieza es el que el cliente aprobó, o `undefined`
+ * si no está en la carpeta.
+ *
+ * **Primero por identificador, después por número.** Elegir solo por número
+ * fallaba con dos archivos que dijeran ser la misma vuelta —un «V2» subido de
+ * nuevo después de aprobar—: se iba a finales el que no había visto nadie. El
+ * identificador del archivo entregado no se confunde. Si no está o ya no está
+ * entre las vueltas, se busca por número; y las piezas de antes de que se
+ * guardara la vuelta entregada mandan la última, que es lo que se hacía.
+ */
+export function archivoAprobado(
+  estado: { archivoEntregado?: string; versionEntregada?: number },
+  versiones: ReadonlyArray<{ numero: number; id: string }>,
+  ultima: string
+): string | undefined {
+  const { archivoEntregado, versionEntregada } = estado;
+  if (archivoEntregado && versiones.some((v) => v.id === archivoEntregado)) {
+    return archivoEntregado;
+  }
+  if (versionEntregada !== undefined) {
+    return versiones.find((v) => v.numero === versionEntregada)?.id;
+  }
+  return ultima;
 }

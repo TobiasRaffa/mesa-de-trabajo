@@ -198,21 +198,38 @@ export function olvidarCarpetas(): void {
  */
 export async function clienteDeCarpeta(
   carpetaId: string,
-  { comoAgencia = false }: { comoAgencia?: boolean } = {}
+  opciones: { comoAgencia?: boolean } = {}
 ): Promise<Cliente | null> {
-  if (!carpetaId) return null;
   try {
-    const { de, deFacturas, clientes } = await primerNivel();
-
-    const directa = de.get(carpetaId);
-    if (directa) return !comoAgencia && deFacturas.has(carpetaId) ? null : directa;
-
-    const raiz = clientes.find((c) => c.id === carpetaId);
-    if (raiz) return raiz;
-
-    return await clienteSubiendo(carpetaId, clientes, comoAgencia);
+    return await clienteDeCarpetaOFalla(carpetaId, opciones);
   } catch {
     // Ante la duda, de nadie.
     return null;
   }
+}
+
+/**
+ * Lo mismo que `clienteDeCarpeta`, pero **si no pudo preguntar, lo dice**:
+ * tira el error en vez de contestar «de nadie».
+ *
+ * Para quien tiene que distinguir «esta carpeta no es de ningún cliente» de
+ * «Drive no contestó». Con la otra, una pieza que estaba ahí se contestaba
+ * «No encontré esa pieza» cada vez que Drive se caía, y la persona salía a
+ * buscar un archivo que nunca se había ido. Los demás siguen con la que traga
+ * el error: para autorizar, ante la duda, no.
+ */
+export async function clienteDeCarpetaOFalla(
+  carpetaId: string,
+  { comoAgencia = false }: { comoAgencia?: boolean } = {}
+): Promise<Cliente | null> {
+  if (!carpetaId) return null;
+  const { de, deFacturas, clientes } = await primerNivel();
+
+  const directa = de.get(carpetaId);
+  if (directa) return !comoAgencia && deFacturas.has(carpetaId) ? null : directa;
+
+  const raiz = clientes.find((c) => c.id === carpetaId);
+  if (raiz) return raiz;
+
+  return await clienteSubiendo(carpetaId, clientes, comoAgencia);
 }
