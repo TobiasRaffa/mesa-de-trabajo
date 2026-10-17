@@ -13,13 +13,13 @@ const nada = { ver: null, tag: null };
 
 describe("qué error se ve en una clave", () => {
   const malaContrasena = { ok: false, motivo: "Esa contraseña no es la tuya." };
-  const cortita = { ok: false, motivo: "Poné al menos tres letras." };
+  const cortita = { ok: false, motivo: "Poné al menos seis letras." };
 
   it("al cambiar se ve el error de cambiar, aunque «Ver» haya fallado antes", () => {
     // El fallo viejo de «Ver» tapaba el real: la persona reescribía su
     // contraseña una y otra vez sin enterarse de que la clave era corta.
     expect(falloAMostrar("cambiar", malaContrasena, cortita, { ver: malaContrasena, tag: null })).toBe(
-      "Poné al menos tres letras."
+      "Poné al menos seis letras."
     );
   });
 

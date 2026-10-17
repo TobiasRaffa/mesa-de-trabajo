@@ -27,7 +27,7 @@
 // directo en la base (un SQL, sin pasar por ninguna pantalla), con su correo y
 // un código de alta. Desde ahí, todo el mundo entra con correo y contraseña.
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import {
   DURACION_DE_SESION,
@@ -52,6 +52,7 @@ import {
 import { dondeEmpieza, seccionDeLaRuta, type Seccion } from "@/dominio/roles";
 import { darPorAtendido, pedirOtraClave } from "@/lib/olvidos";
 import {
+  conexionFrenada,
   devolverCupo,
   frenado,
   intentarYFrenar,
@@ -170,19 +171,9 @@ const leerCorreo = (formulario: FormData) =>
 /** Más largo que esto no es una contraseña: es alguien probando cuánto tarda `scrypt`. */
 const LARGO_MAXIMO_DE_CLAVE = 256;
 
-/**
- * **Un tope por conexión, además del de cada cuenta.** El de la cuenta se
- * esquiva cambiando de correo o de token en cada intento; este no. Sesenta por
- * hora alcanzan de sobra para una oficina entera detrás de la misma conexión.
- */
-const LIMITE_POR_CONEXION: Limite = { tope: 60, espera: 60 * 60 * 1000 };
-
 /** Cuenta el pedido contra la conexión, y si ya se pasó, con qué mensaje. */
-async function conexionFrenada(): Promise<string | null> {
-  const h = await headers();
-  const ip = h.get("x-nf-client-connection-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (!ip) return null;
-  return (await intentarYFrenar(`ip:${ip}`, LIMITE_POR_CONEXION)) ? DEMASIADOS_POR_AHORA : null;
+async function frenoDeConexion(): Promise<string | null> {
+  return (await conexionFrenada()) ? DEMASIADOS_POR_AHORA : null;
 }
 
 /** Un link de restablecer cada tanto por persona, y pocos en total por hora. */
@@ -235,7 +226,7 @@ export async function entrar(_previo: unknown, formulario: FormData) {
   if (!correoValido(correo) || clave.length > LARGO_MAXIMO_DE_CLAVE) {
     return { ok: false as const, motivo: NO_ES };
   }
-  const porConexion = await conexionFrenada();
+  const porConexion = await frenoDeConexion();
   if (porConexion) return { ok: false as const, motivo: porConexion };
 
   const quien = paraQuien(correo);
@@ -375,7 +366,7 @@ export async function olvide(_previo: unknown, formulario: FormData) {
   const correo = leerCorreo(formulario);
   if (!correo) return { ok: false as const, motivo: "Escribí tu correo." };
   if (!correoValido(correo)) return { ok: true as const, motivo: AVISO_DE_OLVIDE };
-  const porConexion = await conexionFrenada();
+  const porConexion = await frenoDeConexion();
   if (porConexion) return { ok: false as const, motivo: porConexion };
 
   // Se cuenta el pedido y se frena en un solo paso. Cuenta siempre —exista o no
@@ -507,7 +498,7 @@ export async function restablecer(_previo: unknown, formulario: FormData) {
 
   // **Cada intento cuenta, tenga o no un link válido**, por conexión y por
   // link: probar tokens al azar no sale gratis.
-  const porConexion = await conexionFrenada();
+  const porConexion = await frenoDeConexion();
   if (porConexion) return { ok: false as const, motivo: porConexion };
   const quien = `restablecer:${token.slice(0, 16)}`;
   if (await intentarYFrenar(quien, LIMITE)) {

@@ -196,7 +196,8 @@ function UnaClave({ cliente }: { cliente: ClienteConClave }) {
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            placeholder="la clave nueva"
+            minLength={6}
+            placeholder="la clave nueva (seis letras o más)"
             aria-label={`Clave nueva de ${cliente.nombre}`}
             className={`${CAMPO} min-w-44 flex-1`}
           />

@@ -23,6 +23,7 @@
 // para siempre la lista de todos los correos que alguien probó alguna vez.
 
 import { createHash } from "node:crypto";
+import { headers } from "next/headers";
 import { coleccion } from "@/lib/almacen";
 
 type Cuenta = {
@@ -156,6 +157,34 @@ export async function devolverCupo(quienEscrito: string): Promise<void> {
     .catch((error) => {
       console.warn("[frenos] no se pudo devolver el cupo:", quienEscrito, error);
     });
+}
+
+/**
+ * **Un tope por conexión, además del de cada cuenta.** El de la cuenta se
+ * esquiva cambiando de correo o de token en cada intento; este no. Sesenta por
+ * hora alcanzan de sobra para una oficina entera detrás de la misma conexión.
+ */
+export const POR_CONEXION: Limite = { tope: 60, espera: 60 * 60 * 1000 };
+
+/**
+ * Cuenta el pedido contra la conexión y dice si ya se pasó.
+ *
+ * **Lo tenía solo la puerta de la agencia**, y la del portal quedaba con un
+ * freno por token y nada más: ocho intentos cada diez minutos por link son mil
+ * ciento cincuenta por día, y la clave del cliente es una palabra que escribe
+ * una persona. Contra un diccionario de palabras comunes eso es del orden de
+ * semanas, no de años, para quien ya consiguió el link —que es justo el
+ * escenario para el que la clave existe—.
+ *
+ * Sin cabecera de IP no frena: en la computadora de la oficina no hay, y no
+ * tiene sentido frenar a quien está sentado adelante.
+ */
+export async function conexionFrenada(): Promise<boolean> {
+  const h = await headers();
+  const ip =
+    h.get("x-nf-client-connection-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (!ip) return false;
+  return intentarYFrenar(`ip:${ip}`, POR_CONEXION);
 }
 
 /** Entró bien: la cuenta se va. */

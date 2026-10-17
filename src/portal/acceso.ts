@@ -23,6 +23,7 @@ import {
   puertaDe,
   valorDeGalleta,
 } from "@/lib/acceso";
+import { conexionFrenada } from "@/lib/frenos";
 
 export type ResultadoDeEntrada = { ok: true } | { ok: false; motivo: string };
 
@@ -45,6 +46,16 @@ export async function entrarConTag(
   // dos una ráfaga de pedidos a la vez pasaba entera. Contar acá también suma
   // el intento que acierta; por eso se borra la cuenta al final con
   // `olvidarIntentos`.
+  // **El mismo tope por conexión que la puerta de la agencia.** El de cada
+  // link se esquiva probando muchos links; este no, y es lo que convierte
+  // adivinar la clave de un cliente en algo que no termina nunca.
+  if (await conexionFrenada()) {
+    return {
+      ok: false,
+      motivo: "Probaste muchas veces. Esperá unos minutos y volvé a intentar.",
+    };
+  }
+
   if (await intentarConFreno(token)) {
     return {
       ok: false,

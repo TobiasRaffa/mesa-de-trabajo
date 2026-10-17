@@ -313,8 +313,12 @@ export async function ponerTagDeCliente(_previo: unknown, formulario: FormData) 
   if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
-  if (tag.length < 3) {
-    return { ok: false as const, motivo: "Poné al menos tres letras." };
+  // **Seis y no tres.** Tres letras no son una llave: la clave es una palabra
+  // que escribe una persona, y con el freno de ocho intentos cada diez minutos
+  // por link, un diccionario de palabras cortas se agota en semanas. Seis, con
+  // el tope por conexión del otro lado, lo vuelve impracticable.
+  if (tag.length < 6) {
+    return { ok: false as const, motivo: "Poné al menos seis letras." };
   }
 
   await ponerTag(clienteId, tag);
