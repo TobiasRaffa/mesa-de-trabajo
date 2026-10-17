@@ -49,7 +49,7 @@ import type {
   ResumenDeCarpeta,
 } from "@/admin/datos/arbol";
 import type { ClienteEnGestion } from "@/admin/datos/carpetas";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 import { ConfiguracionDeCliente } from "@/admin/ConfiguracionDeCliente";
 import { ConfiguracionDeCarpeta } from "@/admin/ConfiguracionDeCarpeta";
 import { ConfiguracionDeArchivo } from "@/admin/ConfiguracionDeArchivo";
@@ -338,7 +338,7 @@ export function ArbolDeClientes({
   contenidoDeEntrada,
 }: {
   clientes: ClienteEnGestion[];
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /**
    * Abrir los clientes sin que haya que tocar nada.
    *
@@ -524,7 +524,7 @@ function FilaCliente({
   inicial,
 }: {
   cliente: ClienteEnGestion;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /** En la ficha de un cliente el árbol viene abierto: es lo único que hay. */
   abiertoDeEntrada?: boolean;
   /** Lo de adentro, si ya lo leyó el servidor: no se vuelve a pedir al llegar. */
@@ -750,7 +750,7 @@ function Adentro({
   clienteId: string;
   /** La carpeta que contiene esto: es la que necesita configurar una pieza. */
   carpetaId: string;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   alGuardar: () => void;
   /** Pone al día el renglón de una carpeta de acá con lo que ella misma contó. */
   alResumir: (carpetaId: string, resumen: ResumenDeCarpeta) => void;
@@ -835,7 +835,7 @@ function FilaCarpeta({
   carpeta: NodoCarpeta;
   nivel: number;
   clienteId: string;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   alGuardar: () => void;
   alResumir: (carpetaId: string, resumen: ResumenDeCarpeta) => void;
 }) {
@@ -1157,7 +1157,7 @@ function FilaArchivo({
   archivo: NodoArchivo;
   nivel: number;
   carpetaId: string;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   alGuardar: () => void;
 }) {
   const { cual, alternarConfig, mirar } = useContext(Abierta);

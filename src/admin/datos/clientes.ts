@@ -30,10 +30,10 @@ import {
   clienteDeCarpeta,
   clienteDeCarpetaOFalla,
 } from "@/lib/carpetas";
-import { cadenaHasta, cuelgaDeAlguna } from "@/lib/permisos";
+import { cadenaHasta, cuelgaDeAlguna, cuelgaDeFacturas } from "@/lib/permisos";
 import { miAlcance, quienSoy } from "@/lib/sesion";
 import { losAvisos, loVio, type AvisoMio } from "@/lib/avisos";
-import { alcanzaA, recortaA } from "@/dominio/roles";
+import { alcanzaA, recortaA, type Seccion } from "@/dominio/roles";
 
 export type { Cliente };
 
@@ -106,6 +106,35 @@ export async function clienteDeMiCarpetaOFalla(carpetaId: string): Promise<Clien
 /** Si esa carpeta es de un cliente de los suyos. */
 export const esCarpetaMia = async (carpetaId: string): Promise<boolean> =>
   (await clienteDeMiCarpeta(carpetaId)) !== null;
+
+/**
+ * Si quien pregunta puede **abrir** esta carpeta: que sea de un cliente suyo
+ * y que la sección le corresponda.
+ *
+ * **Son dos preguntas y hacían falta las dos.** `esCarpetaMia` contesta la
+ * primera, y con eso alcanzaba para leer el contenido de la carpeta
+ * «Facturas» de un cliente propio sin tener la sección «Facturas»: los nombres
+ * de archivo de una factura llevan número, cliente y a veces el importe, que
+ * es exactamente lo que esa sección existe para separar.
+ *
+ * **Relanza si Drive no contesta.** `clienteDeMiCarpeta` traga el error y
+ * contesta «de nadie», y con eso la pantalla decía «Esa carpeta no existe» de
+ * una carpeta que estaba ahí. Quien llama distingue los dos casos.
+ */
+export async function puedoAbrirLaCarpeta(
+  carpetaId: string,
+  secciones: readonly Seccion[]
+): Promise<boolean> {
+  const cliente = await clienteDeMiCarpetaOFalla(carpetaId);
+  if (!cliente) return false;
+
+  // Lo que se cobra es otra sección; el trabajo lo ven el árbol y el tablero.
+  const necesita: Seccion[] = (await cuelgaDeFacturas(carpetaId, [cliente.id]))
+    ? ["facturas"]
+    : ["clientes", "tablero"];
+
+  return necesita.some((s) => secciones.includes(s));
+}
 
 /**
  * Los avisos de los clientes que le tocan.

@@ -8,7 +8,7 @@ import { panelDeClientes } from "@/admin/datos/carpetas";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
 import { ArbolDeClientes } from "@/admin/ArbolDeClientes";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
-import { elEquipo } from "@/lib/equipo";
+import { equipoParaElegir } from "@/lib/equipo";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +16,8 @@ export default async function Clientes() {
   // El equipo sale a la vez que el panel: se pedía recién cuando el panel
   // terminaba, que es lo que le pregunta a Drive. Si el panel falla, no se
   // espera, y no puede quedar un rechazo suelto.
-  const delEquipo = elEquipo();
-  delEquipo.catch(() => undefined);
+  const pedidoDelEquipo = equipoParaElegir();
+  pedidoDelEquipo.catch(() => undefined);
 
   let clientes;
   try {
@@ -26,7 +26,7 @@ export default async function Clientes() {
     return <ErrorDeDrive error={error} titulo="Clientes" />;
   }
 
-  const equipo = await delEquipo;
+  const equipo = await pedidoDelEquipo;
   const sinClave = clientes.filter((c) => c.habilitado && !c.tieneClave).length;
 
   return (

@@ -15,7 +15,7 @@ import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
 import { habilitarExtraDePieza, reabrirPieza } from "@/app/(admin)/gestion/acciones";
 import type { NodoArchivo } from "@/admin/datos/arbol";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 
 import { TITULO } from "@/admin/estilos";
 import { Boton } from "@/ui/Boton";
@@ -28,7 +28,7 @@ export function ConfiguracionDeArchivo({
 }: {
   archivo: NodoArchivo;
   carpetaId: string;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   alGuardar: () => void;
 }) {
   return (

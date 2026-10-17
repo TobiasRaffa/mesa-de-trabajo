@@ -29,7 +29,7 @@ import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { TITULO } from "@/admin/estilos";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import type { NodoArchivo } from "@/admin/datos/arbol";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 import { useTrampaDeFoco } from "@/ui/useTrampaDeFoco";
 import { Boton } from "@/ui/Boton";
 import { Estado } from "@/ui/Estado";
@@ -51,7 +51,7 @@ export function ConfigurarPieza({
   /** Lo que se puede cambiar: visible, quién la lleva, su plazo. */
   archivo: NodoArchivo;
   carpetaId: string;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   onCambio: () => void;
   onCerrar: () => void;
 }) {

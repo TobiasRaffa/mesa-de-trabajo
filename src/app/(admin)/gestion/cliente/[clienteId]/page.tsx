@@ -12,7 +12,7 @@ import { ArbolDeClientes } from "@/admin/ArbolDeClientes";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
 import { MensajesListos } from "@/admin/MensajesListos";
 import { ChatDeCliente } from "@/admin/ChatDeCliente";
-import { elEquipo } from "@/lib/equipo";
+import { equipoParaElegir } from "@/lib/equipo";
 import { comoMePresentoEnElChat } from "@/lib/sesion";
 import { estadisticasDe, type Estadisticas } from "@/admin/datos/estadisticas";
 import { BotonEnlace } from "@/ui/Boton";
@@ -42,7 +42,7 @@ export default async function UnCliente({
       // Lo heredado del cliente sale a la vez que lo de adentro, en vez de
       // esperarlo para recién empezar: solo hace falta al armar los renglones.
       contenidoDe(clienteId, heredadoDelCliente(clienteId)),
-      elEquipo(),
+      equipoParaElegir(),
     ]);
   } catch (error) {
     return <ErrorDeDrive error={error} titulo="El cliente" />;

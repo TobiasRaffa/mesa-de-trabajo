@@ -9,7 +9,7 @@ import { Responsable } from "@/admin/Responsable";
 import { LinkParaCompartir } from "@/admin/LinkParaCompartir";
 import { Visibilidad } from "@/admin/Visibilidad";
 import type { NodoCarpeta } from "@/admin/datos/arbol";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 
 import { BOTON, TITULO } from "@/admin/estilos";
 import { CALENDARIO_ACTIVO } from "@/dominio/agencia";
@@ -74,7 +74,7 @@ export function ConfiguracionDeCarpeta({
   alGuardar,
 }: {
   carpeta: NodoCarpeta;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /** Se llama cuando algo se guardó, para que la fila de arriba se actualice. */
   alGuardar: () => void;
 }) {

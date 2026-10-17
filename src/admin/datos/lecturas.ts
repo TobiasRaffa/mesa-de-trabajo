@@ -19,7 +19,8 @@
 
 import { contenidoDe, type Contenido, type Heredado } from "@/admin/datos/arbol";
 import { historiaDeMiCarpeta } from "@/admin/datos/carpetas";
-import { esCarpetaMia, todosMisClientes } from "@/admin/datos/clientes";
+import { puedoAbrirLaCarpeta, todosMisClientes } from "@/admin/datos/clientes";
+import type { Seccion } from "@/dominio/roles";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import {
   hayAnteriores,
@@ -31,19 +32,36 @@ import {
 export type Abierta = { ok: true; contenido: Contenido } | { ok: false; motivo: string };
 
 /**
+ * Lo que se contesta cuando Drive no contestó.
+ *
+ * Dicho una sola vez porque es la diferencia que importa: «no existe» manda a
+ * alguien a buscar en Drive algo que está ahí.
+ */
+const NO_CONTESTO = "Drive no contestó. Probá de nuevo en un rato.";
+
+/**
  * Lo que hay dentro de una carpeta, a cualquier profundidad.
  *
- * `esCarpetaMia` comprueba que la carpeta cuelgue de un cliente suyo: sin
- * eso, cualquiera con una sesión de gestión podría pedir el contenido de una
- * carpeta ajena del Drive del robot.
+ * `puedoAbrirLaCarpeta` comprueba las dos cosas: que la carpeta cuelgue de un
+ * cliente suyo —sin eso, cualquiera con una sesión de gestión pediría el
+ * contenido de una carpeta ajena del Drive del robot— y que la sección le
+ * corresponda, porque «Facturas» es otra.
  */
 export async function contenidoDeMiCarpeta(
   carpetaId: string,
-  heredado: Heredado
+  heredado: Heredado,
+  secciones: readonly Seccion[]
 ): Promise<Abierta> {
-  if (!(await esCarpetaMia(carpetaId))) {
-    return { ok: false, motivo: "Esa carpeta no existe." };
+  try {
+    if (!(await puedoAbrirLaCarpeta(carpetaId, secciones))) {
+      return { ok: false, motivo: "Esa carpeta no existe." };
+    }
+  } catch {
+    // **No es lo mismo que no exista.** Con Drive caído esto decía «Esa
+    // carpeta no existe» de una carpeta perfecta, y alguien salía a buscarla.
+    return { ok: false, motivo: NO_CONTESTO };
   }
+
   try {
     return { ok: true, contenido: await contenidoDe(carpetaId, heredado) };
   } catch {
@@ -56,9 +74,22 @@ export type Historia =
   | { ok: false; motivo: string };
 
 /** Todo lo que pasó en una carpeta, pieza por pieza. */
-export async function historiaDeLaCarpeta(carpetaId: string): Promise<Historia> {
+export async function historiaDeLaCarpeta(
+  carpetaId: string,
+  secciones: readonly Seccion[]
+): Promise<Historia> {
+  try {
+    if (!(await puedoAbrirLaCarpeta(carpetaId, secciones))) {
+      return { ok: false, motivo: "Esa carpeta no existe." };
+    }
+  } catch {
+    return { ok: false, motivo: NO_CONTESTO };
+  }
+
   try {
     const piezas = await historiaDeMiCarpeta(carpetaId);
+    // Ya se comprobó arriba; si llega `null` es que la carpeta se fue entre
+    // una pregunta y la otra.
     if (!piezas) return { ok: false, motivo: "Esa carpeta no existe." };
     return { ok: true, piezas };
   } catch {

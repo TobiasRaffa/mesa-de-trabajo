@@ -77,7 +77,7 @@ import { Ventana } from "@/ui/Ventana";
 import { enPalabrasElDia, enPalabrasElDiaDe, yaSePublico } from "@/dominio/tiempo";
 import { tonoDeEspera } from "@/ui/tonos";
 import type { NodoArchivo, NodoPendiente } from "@/admin/datos/arbol";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 
 /**
  * Lo que esta ventana necesita saber de un trabajo.
@@ -137,7 +137,7 @@ export function ResumenDeTrabajo({
   onCerrar,
 }: {
   carpeta: TrabajoParaMirar;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /**
    * Con cuál pieza abrir.
    *

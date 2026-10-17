@@ -235,6 +235,31 @@ export async function nombresDelEquipo(): Promise<Map<string, string>> {
   return new Map(Object.entries(todos).map(([id, p]) => [id, completar(p).nombre]));
 }
 
+/**
+ * Lo único del equipo que cruza al navegador.
+ *
+ * **La ficha entera viajaba entera.** Las pantallas que dibujan el desplegable
+ * de «quién lo lleva» recibían `Persona[]` como prop de un componente cliente,
+ * y Next serializa todos los campos: el correo de todo el equipo, el rol de
+ * cada uno y —desde que existe el alcance— **la lista de clientes que lleva
+ * cada uno**. O sea que alguien acotado a un cliente recibía, en el HTML de
+ * `/gestion`, los identificadores de Drive de las cuentas de sus compañeras:
+ * justo lo que la aplicación le niega en todas las demás puertas.
+ *
+ * Lo que esas pantallas usan es el nombre y el identificador. Nada más.
+ *
+ * **El tipo no alcanza para que esto no vuelva**, y por eso hay un guardián:
+ * pasar un `Persona` donde se espera un `DelEquipo` compila sin una queja —le
+ * sobran campos, que es lo que TypeScript permite— y la fuga vuelve en
+ * silencio. Lo que la corta es mapear acá, del lado del servidor.
+ */
+export type DelEquipo = { id: string; nombre: string };
+
+/** El equipo, recortado a lo que se puede mandar al navegador. */
+export async function equipoParaElegir(): Promise<DelEquipo[]> {
+  return (await elEquipo()).map((p) => ({ id: p.id, nombre: p.nombre }));
+}
+
 /** Qué secciones ve una persona: las de su rol más las sueltas. */
 export const seccionesDePersona = (p: Persona): Seccion[] => seccionesDe(p.rol, p.sueltas);
 

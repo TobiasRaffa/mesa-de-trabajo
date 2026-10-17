@@ -82,7 +82,6 @@ import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { asignarVuelta } from "@/lib/asignaciones";
 import {
   conSusArchivos,
-  identidadDePieza,
 } from "@/lib/versiones";
 import { sacarClave } from "@/lib/claves";
 import { anularLinksDe } from "@/lib/restablecer";
@@ -91,6 +90,7 @@ import {
   firmaDeAgencia,
   miAlcance,
   puedoAdministrarA,
+  misSecciones,
   puedoAlgunaDe,
   puedoVer,
   quienSoy,
@@ -172,6 +172,14 @@ const NO_ES_TUYO = { ok: false as const, motivo: "Esa parte no es tuya." };
  */
 const EN_CLIENTES: Seccion[] = ["clientes"];
 const EN_CLIENTES_Y_TABLERO: Seccion[] = ["clientes", "tablero"];
+/**
+ * Las que pueden abrir **alguna** carpeta.
+ *
+ * «Facturas» está adentro porque quien solo factura también abre una
+ * carpeta: la suya. Cuál puede abrir cada uno lo decide la lectura, que
+ * mira de qué lado está esa carpeta.
+ */
+const ABREN_CARPETAS: Seccion[] = ["clientes", "tablero", "facturas"];
 const EN_CHAT: Seccion[] = ["clientes", "conversaciones"];
 const EN_AVISOS: Seccion[] = ["tablero", "notificaciones"];
 
@@ -831,9 +839,14 @@ async function laPieza(carpetaId: string, piezaId: string): Promise<LaPieza | Si
     return "drive_no_contesta";
   }
 
-  const pieza = agrupadas.find(
-    (p) => identidadDePieza(carpetaId, p.versiones[0].archivo.name) === piezaId
-  );
+  // **La identidad la decide el agrupador, y no se vuelve a calcular acá.** Lo
+  // dice el comentario de `Agrupado.base` y lo hacen los otros tres lugares que
+  // buscan una pieza por su id. Este recalculaba con `leerNombre`, que da otra
+  // respuesta en dos casos reales —un archivo marcado como trabajo entero, o
+  // una pieza que se quedó sin su primera vuelta—, y entonces «Reabrir»,
+  // «Pasar a entregas finales» y «Habilitar revisión extra» contestaban «No
+  // encontré esa pieza» sobre una pieza que estaba ahí.
+  const pieza = agrupadas.find((p) => `${carpetaId}::${p.base}` === piezaId);
   if (!pieza) return "no_existe";
 
   try {
@@ -1828,8 +1841,10 @@ export async function abrirCarpeta(
   carpetaId: string,
   heredado: { dias: number; responsable: string | null }
 ): Promise<Abierta> {
-  if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  return enUnPedido(() => contenidoDeMiCarpeta(carpetaId, heredado));
+  if (!(await puedoAlgunaDe(ABREN_CARPETAS))) return NO_ES_TUYO;
+  return enUnPedido(async () =>
+    contenidoDeMiCarpeta(carpetaId, heredado, await misSecciones())
+  );
 }
 
 /**
@@ -1846,8 +1861,8 @@ export async function abrirCarpeta(
  * por `/api/gestion/historia`, que no hace fila; es la misma función.
  */
 export async function historiaDeCarpeta(carpetaId: string): Promise<Historia> {
-  if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  return enUnPedido(() => historiaDeLaCarpeta(carpetaId));
+  if (!(await puedoAlgunaDe(ABREN_CARPETAS))) return NO_ES_TUYO;
+  return enUnPedido(async () => historiaDeLaCarpeta(carpetaId, await misSecciones()));
 }
 
 /**

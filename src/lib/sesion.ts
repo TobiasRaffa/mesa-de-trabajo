@@ -216,8 +216,21 @@ export async function puedoVer(seccion: Seccion): Promise<boolean> {
  * Conversaciones y en la ficha del cliente. Alcanza con entrar a una de ellas.
  */
 export async function puedoAlgunaDe(secciones: readonly Seccion[]): Promise<boolean> {
-  const mias = (await miSesion())?.secciones ?? [];
+  const mias = await misSecciones();
   return secciones.some((s) => mias.includes(s));
+}
+
+/**
+ * A qué partes de la gestión entra quien está usando esto.
+ *
+ * Es `puedoAlgunaDe` cuando no alcanza con un sí o un no: abrir una carpeta
+ * depende de **cuál** carpeta —«Facturas» es otra sección— y eso se decide
+ * adentro, con la lista en la mano.
+ *
+ * Sin sesión, ninguna. Es la respuesta segura.
+ */
+export async function misSecciones(): Promise<Seccion[]> {
+  return (await miSesion())?.secciones ?? [];
 }
 
 /**

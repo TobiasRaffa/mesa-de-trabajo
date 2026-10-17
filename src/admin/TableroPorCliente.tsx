@@ -44,7 +44,7 @@ import type {
 } from "@/admin/datos/tablero";
 import { laTenemosNosotros } from "@/dominio/pieza";
 import { IconoFlecha } from "@/ui/Icono";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 import { Miniatura } from "@/ui/Miniatura";
 import { Pastilla } from "@/ui/Pastilla";
 import { tonoDeEspera, tonoDelNombre } from "@/ui/tonos";
@@ -146,7 +146,7 @@ export function TableroPorCliente({
 }: {
   carpetas: CarpetaEnElTablero[];
   /** Para poder cambiar quién lleva un trabajo sin salir del tablero. */
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /** La campana de notificaciones, que la arma el servidor. */
   campana: React.ReactNode;
 }) {

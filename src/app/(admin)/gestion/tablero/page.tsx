@@ -22,7 +22,7 @@ import { misAvisos } from "@/admin/datos/clientes";
 import { elTablero } from "@/admin/datos/tablero";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
 import { TableroPorCliente } from "@/admin/TableroPorCliente";
-import { elEquipo } from "@/lib/equipo";
+import { equipoParaElegir } from "@/lib/equipo";
 import type { AvisoMio } from "@/lib/avisos";
 import type { Persona } from "@/lib/equipo";
 import { quienSoy } from "@/lib/sesion";
@@ -34,7 +34,7 @@ export default async function TableroPagina() {
   // recién cuando terminaba el tablero, que es lo lento: tres esperas más en
   // fila detrás de la más larga. Los avisos ya los leyó la barra de este mismo
   // render, y se reusan (ver `recordadaPorPedido` en `@/lib/avisos`).
-  const equipo = elEquipo();
+  const equipo = equipoParaElegir();
   const avisos = misAvisos();
   const yo = quienSoy();
   // Si el tablero falla se dibuja el error y estas no se esperan: que no

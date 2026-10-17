@@ -138,6 +138,19 @@ describe("las subcarpetas más hondas y la raíz también son del cliente", () =
     expect((await clienteDeCarpeta("Semana1", { comoAgencia: true }))?.id).toBe("A");
   });
 
+  it("y la carpeta escondida misma tampoco, aunque sea hija directa", async () => {
+    // **La misma regla contestaba distinto según la hondura.** La carpeta de
+    // primer nivel se resolvía por un mapa que solo miraba «Facturas», así que
+    // una carpeta apagada desde gestión seguía siendo «del cliente»: con eso se
+    // podía aprobar, pedir cambios y escribir en el chat sobre algo que la
+    // agencia había sacado de la vista. Un nivel más abajo sí se negaba.
+    ESCONDIDAS.add("Calendario");
+
+    expect(await esCarpetaDelCliente("Calendario")).toBe(false);
+    // La agencia la sigue viendo: si no, no habría dónde volver a prenderla.
+    expect((await clienteDeCarpeta("Calendario", { comoAgencia: true }))?.id).toBe("A");
+  });
+
   it("más hondo que lo que muestra el portal, no", async () => {
     // Seis escalones es el tope del portal y del permiso: uno más no se sube.
     let madre = "Calendario";

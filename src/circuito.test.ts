@@ -62,12 +62,16 @@ vi.mock("@/lib/google", async (original) => ({
 // Del lado de la agencia: una sesión que puede todo y ve a este cliente.
 vi.mock("@/lib/sesion", () => ({
   puedoAlgunaDe: vi.fn(async () => true),
+  // Quien corre este circuito entra a todo: lo que se prueba acá es el camino
+  // de la pieza, no quién puede verla.
+  misSecciones: vi.fn(async () => ["clientes", "tablero", "facturas"]),
   puedoVer: vi.fn(async () => true),
   firmaDeAgencia: vi.fn(async () => "Nari"),
   contrasenaDeQuienEsta: vi.fn(async () => true),
 }));
 vi.mock("@/admin/datos/clientes", () => ({
   esCarpetaMia: vi.fn(async () => true),
+  puedoAbrirLaCarpeta: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => CLIENTE),
   miCliente: vi.fn(async () => CLIENTE),
   misCarpetas: vi.fn(async () => new Set([CARPETA])),

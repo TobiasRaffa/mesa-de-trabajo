@@ -304,6 +304,35 @@ export async function archivoAutorizadoConSeccion(
   return autorizar(fileId, quien, quien.tipo === "agencia");
 }
 
+/**
+ * Si esta carpeta está del lado de «Facturas».
+ *
+ * **Es la misma pregunta que `archivoAutorizadoConSeccion` contesta para un
+ * archivo**, y existe porque la separación de «Facturas» llegaba solo a los
+ * bytes: las lecturas de carpeta —el árbol, la historia— comprobaban «¿es de
+ * un cliente mío?» y nada más, así que alguien sin la sección «Facturas»
+ * listaba los nombres de las facturas de sus clientes con sus fechas y sus
+ * enlaces de Drive. Las miniaturas y la descarga sí estaban cortadas, de modo
+ * que la pantalla quedaba mostrando la lista con los recuadros rotos.
+ *
+ * Mira la carpeta **y** lo que tiene arriba: «Facturas» misma y cualquier cosa
+ * que cuelgue de ella cuentan igual.
+ *
+ * Contesta `false` si la carpeta no cuelga de ninguna de esas raíces —no es
+ * suya, y eso lo contesta quien llama—, y **relanza** si Drive no contesta: sin
+ * saber de qué lado está, callar sería abrir.
+ */
+export async function cuelgaDeFacturas(
+  carpetaId: string,
+  raices: string[]
+): Promise<boolean> {
+  const { llega, porFacturas } = await subir([carpetaId], raices, {
+    escondido: null,
+    hastaArriba: true,
+  });
+  return llega && porFacturas;
+}
+
 async function autorizar(
   fileId: string,
   quien: QuienPide,

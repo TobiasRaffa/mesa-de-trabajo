@@ -22,7 +22,14 @@ const sinDetalle = (mensaje: string, codigo: number) =>
  * Clientes y la ventana del Tablero—. El cliente no entra: lo suyo lo ve en su
  * portal, recortado a lo visible, y esto es todo lo que ve la agencia.
  */
-const PUERTA: Puerta = { agencia: ["clientes", "tablero"], cliente: false };
+const PUERTA: Puerta = {
+  // «Facturas» entra porque quien solo factura también abre una carpeta: la
+  // suya. **Cuál puede abrir cada uno lo decide la lectura**, que mira de qué
+  // lado está esa carpeta: con la puerta sola, alguien de Diseño listaba los
+  // nombres de las facturas de sus clientes.
+  agencia: ["clientes", "tablero", "facturas"],
+  cliente: false,
+};
 
 export async function GET(
   req: NextRequest,
@@ -32,7 +39,8 @@ export async function GET(
 
   return enUnPedido(async () => {
     // Igual que las otras rutas: si no corresponde, como si no existiera.
-    if (!(await quienPideEn(await cookies(), PUERTA))) {
+    const quien = await quienPideEn(await cookies(), PUERTA);
+    if (!quien || quien.tipo !== "agencia") {
       return sinDetalle("No encontrado", 404);
     }
 
@@ -45,7 +53,7 @@ export async function GET(
       responsable,
     };
 
-    return Response.json(await contenidoDeMiCarpeta(carpetaId, heredado), {
+    return Response.json(await contenidoDeMiCarpeta(carpetaId, heredado, quien.secciones), {
       // Lo de adentro de una carpeta cambia con cada entrega: siempre lo último.
       headers: { "Cache-Control": "no-store" },
     });

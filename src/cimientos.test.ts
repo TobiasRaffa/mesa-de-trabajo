@@ -917,6 +917,67 @@ describe("las puertas", () => {
     ).toBe(false);
   });
 
+  it("la identidad de una pieza la decide el agrupador y nadie más", () => {
+    // **Pasó, y rompía tres botones sin que nada avisara.** `laPieza`
+    // recalculaba la identidad con `identidadDePieza(...)` en vez de usar el
+    // `base` que fijó el agrupador. Son la misma respuesta casi siempre, y
+    // distintas en dos casos reales —un archivo marcado como trabajo entero, o
+    // una pieza que se quedó sin su primera vuelta—: ahí «Reabrir», «Pasar a
+    // entregas finales» y «Habilitar revisión extra» contestaban «No encontré
+    // esa pieza» sobre una pieza que estaba a la vista.
+    //
+    // El comentario de `Agrupado.base` ya lo decía —«sale de acá y no se vuelve
+    // a calcular afuera»—; faltaba que algo lo hiciera cumplir.
+    const culpables = SIN_PRUEBAS.filter((f) => {
+      if (relativo(f) === "src/lib/versiones.ts") return false;
+      const cuerpo = readFileSync(f, "utf8")
+        .split("\n")
+        .filter((linea) => !linea.trimStart().startsWith("import "))
+        .join("\n");
+      return /\bidentidadDePieza\(/.test(cuerpo);
+    }).map(relativo);
+
+    expect(
+      culpables,
+      "Estos calculan la identidad de una pieza por su cuenta. La decide " +
+        "`agruparVersiones` y se lee de `p.base`: `${carpetaId}::${p.base}`."
+    ).toEqual([]);
+  });
+
+  it("la ficha del equipo no cruza entera al navegador", () => {
+    // **Viajaba entera, y TypeScript no se queja.** Las pantallas que dibujan
+    // el desplegable de «quién lo lleva» recibían `Persona[]` como prop de un
+    // componente cliente: Next serializa todos los campos, así que en el HTML
+    // de `/gestion` iban el correo de todo el equipo, el rol de cada uno y
+    // —desde que existe el alcance— la lista de clientes que lleva cada uno.
+    // Alguien acotado a un cliente recibía los identificadores de Drive de las
+    // cuentas de sus compañeras.
+    //
+    // **Por qué hace falta un guardián y no alcanza con el tipo**: pasar un
+    // `Persona` donde se espera un `DelEquipo` compila sin una queja —le sobran
+    // campos, que es lo que TypeScript permite— y la fuga vuelve en silencio.
+    //
+    // «Admin → El equipo» sí la necesita entera: es la pantalla donde se
+    // edita. Por eso es la única excepción.
+    const SOLO_ESTA = "src/admin/Equipo.tsx";
+
+    const culpables = TODOS.filter((f) => {
+      const r = relativo(f);
+      if (r === SOLO_ESTA || r.includes(".test.")) return false;
+      const texto = readFileSync(f, "utf8");
+      if (!esCliente(f)) return false;
+      // Una prop declarada como `Persona` o `Persona[]`.
+      return /:\s*Persona(\[\])?\s*[;,}]/.test(texto);
+    }).map(relativo);
+
+    expect(
+      culpables,
+      "Estos componentes del navegador reciben la ficha entera de una persona. " +
+        "Usá `DelEquipo` de @/lib/equipo, y del lado del servidor pasá " +
+        "`equipoParaElegir()`: cambiar solo el tipo no corta la fuga."
+    ).toEqual([]);
+  });
+
   it("quién entró se decide en un solo lugar", () => {
     // Dos implementaciones de «quién es este» se separan con el tiempo, y la
     // que se quede vieja va a ser la que autoriza.

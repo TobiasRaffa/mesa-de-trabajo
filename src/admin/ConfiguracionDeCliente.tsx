@@ -18,7 +18,7 @@ import { LinkParaCompartir } from "@/admin/LinkParaCompartir";
 import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
 import type { ClienteEnGestion } from "@/admin/datos/carpetas";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 
 import { TITULO } from "@/admin/estilos";
 import { Interruptor } from "@/ui/Interruptor";
@@ -29,7 +29,7 @@ export function ConfiguracionDeCliente({
   alGuardar,
 }: {
   cliente: ClienteEnGestion;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   /** Se llama cuando algo se guardó, para que la fila de arriba se actualice. */
   alGuardar: () => void;
 }) {

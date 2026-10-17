@@ -18,7 +18,14 @@ const sinDetalle = (mensaje: string, codigo: number) =>
  * A quién sirve esta ruta: las mismas secciones que la acción. El cliente no
  * entra: la historia lleva el nombre de quién del equipo hizo cada cosa.
  */
-const PUERTA: Puerta = { agencia: ["clientes", "tablero"], cliente: false };
+const PUERTA: Puerta = {
+  // «Facturas» entra porque quien solo factura también abre una carpeta: la
+  // suya. **Cuál puede abrir cada uno lo decide la lectura**, que mira de qué
+  // lado está esa carpeta: con la puerta sola, alguien de Diseño listaba los
+  // nombres de las facturas de sus clientes.
+  agencia: ["clientes", "tablero", "facturas"],
+  cliente: false,
+};
 
 export async function GET(
   _req: Request,
@@ -27,10 +34,11 @@ export async function GET(
   const { carpetaId } = await ctx.params;
 
   return enUnPedido(async () => {
-    if (!(await quienPideEn(await cookies(), PUERTA))) {
+    const quien = await quienPideEn(await cookies(), PUERTA);
+    if (!quien || quien.tipo !== "agencia") {
       return sinDetalle("No encontrado", 404);
     }
-    return Response.json(await historiaDeLaCarpeta(carpetaId), {
+    return Response.json(await historiaDeLaCarpeta(carpetaId, quien.secciones), {
       headers: { "Cache-Control": "no-store" },
     });
   });

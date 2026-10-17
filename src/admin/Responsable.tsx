@@ -15,7 +15,7 @@
 
 import { useState, useTransition } from "react";
 import { guardarResponsable } from "@/app/(admin)/gestion/acciones";
-import type { Persona } from "@/lib/equipo";
+import type { DelEquipo } from "@/lib/equipo";
 import { CAMPO, GUARDAR } from "@/admin/estilos";
 
 export function Responsable({
@@ -32,7 +32,7 @@ export function Responsable({
   carpetaId?: string;
   /** Quién lleva esto, ya heredado. */
   quien: string | null;
-  equipo: Persona[];
+  equipo: DelEquipo[];
   alGuardar?: () => void;
 }) {
   const [elegido, setElegido] = useState(quien ?? "");

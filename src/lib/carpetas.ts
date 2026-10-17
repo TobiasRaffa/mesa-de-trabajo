@@ -259,7 +259,18 @@ export async function clienteDeCarpetaOFalla(
   const { de, deFacturas, clientes } = await primerNivel();
 
   const directa = de.get(carpetaId);
-  if (directa) return !comoAgencia && deFacturas.has(carpetaId) ? null : directa;
+  if (directa) {
+    // **Lo escondido se comprueba también acá, y no solo subiendo.** La rama de
+    // arriba miraba «Facturas» y nada más, así que una carpeta de primer nivel
+    // apagada desde gestión seguía siendo «del cliente»: con el portal ya
+    // abierto, o conociendo el identificador, se podía aprobar, pedir cambios y
+    // escribir en el chat sobre algo que la agencia había apagado. Con una
+    // subcarpeta un nivel más abajo se lo negaba —la misma regla contestaba
+    // distinto según la hondura—.
+    if (comoAgencia) return directa;
+    if (deFacturas.has(carpetaId)) return null;
+    return (await escondidosEntre([carpetaId])).size > 0 ? null : directa;
+  }
 
   const raiz = clientes.find((c) => c.id === carpetaId);
   if (raiz) return raiz;
