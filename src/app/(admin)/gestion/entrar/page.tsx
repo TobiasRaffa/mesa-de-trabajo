@@ -20,7 +20,13 @@ export default async function Puerta({
   // La pregunta de verdad es si esa dirección es una sección de la aplicación,
   // y eso lo contesta el dominio: comparando contra «/gestion» a mano, quien
   // venía rebotado del diagnóstico terminaba en Clientes después de entrar.
-  const destino = volver && seccionDeLaRuta(volver) !== null ? volver : "/gestion";
+  //
+  // Se mira la dirección **sin los parámetros**: el proxy arma el «volver» con
+  // `pathname + search`, y `seccionDeLaRuta` de algo con `?` contesta `null`.
+  // Con eso, cualquier pantalla con filtros puestos mandaba a Clientes después
+  // de entrar. La acción ya lo hacía bien; esto se había quedado atrás.
+  const destino =
+    volver && seccionDeLaRuta(volver.split("?")[0]) !== null ? volver : "/gestion";
 
   return <Entrar volver={destino} />;
 }

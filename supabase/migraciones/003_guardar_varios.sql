@@ -23,6 +23,11 @@ create or replace function guardar_varios(
 )
 returns void
 language plpgsql
+-- **El `search_path` fijo.** No es un agujero hoy —las dos son
+-- `security invoker`, el `execute` está revocado y la tabla tiene RLS— pero
+-- un `search_path` suelto es el requisito previo de todo secuestro de
+-- función en Postgres, y cerrarlo es gratis.
+set search_path = public, pg_temp
 as $$
 declare
   a_borrar text[];

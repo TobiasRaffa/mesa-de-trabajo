@@ -32,7 +32,7 @@ import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
 import { RONDAS_INCLUIDAS_POR_DEFECTO } from "@/dominio/pieza";
 import { clientePorId } from "@/lib/clientes";
 import { calcularVencimiento } from "@/lib/fechas";
-import { plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
+import { plazosDe, plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 
 /** Una vuelta anterior de la misma pieza. */
@@ -322,14 +322,28 @@ export async function portalDelCliente(
       const identidades = conArchivos.map((p) => p.id);
       const entregas = esCarpetaDeEntregas(carpeta.name);
 
-      const [dias, deLaBase] = await Promise.all([
+      // **`estadosDe` va antes, y recién después se piden las otras dos.** Es
+      // quien muda la fecha y el plazo propios cuando una pieza cambia de
+      // identidad —porque se borró su primera vuelta, por ejemplo—. Leídas a
+      // la vez, las dos veían la foto de antes de la mudanza: el portal le
+      // mostraba al cliente el vencimiento heredado de la carpeta mientras
+      // gestión mostraba el propio, y la fecha de publicación podía salir
+      // vacía, con la pieza desapareciendo del calendario por una carga.
+      //
+      // El árbol y el tablero ya habían tomado esta decisión y la dejaron
+      // escrita; el portal había quedado con la versión vieja de la regla.
+      //
+      // Salen igual ya mismo para que viajen mientras `estadosDe` trabaja: lo
+      // recordado por pedido las devuelve sin un segundo viaje, salvo que la
+      // mudanza lo haya olvidado, que es justo cuando hay que volver a pedir.
+      for (const adelantada of [publicacionesDe(identidades), plazosDe(identidades)]) {
+        adelantada.catch(() => undefined);
+      }
+      const deLaBase = await estadosDe(carpeta.id, conArchivos);
+      const [dias, propios] = await Promise.all([
         publicacionesDe(identidades),
-        estadosDe(carpeta.id, conArchivos),
+        plazosDe(identidades),
       ]);
-      // Los plazos propios de cada pieza, de lo leído arriba. Se leían a la vez
-      // que `estadosDe`, o sea antes de cualquier mudanza que hiciera: leídos
-      // arriba es la misma foto.
-      const propios = plazos;
       // Un archivo se puede apagar solo, sin apagar su carpeta. Se filtra
       // abajo y además no se sirve: la pantalla no es el permiso, pero
       // tampoco puede ofrecer algo que después va a dar «no encontrado».

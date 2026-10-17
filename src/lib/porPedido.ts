@@ -123,7 +123,12 @@ export function recordadaPorPedido<T>(c: Coleccion<T>, nombre: string): Coleccio
       const leido = yaRecordado<Promise<Record<string, T>>>(clave);
       if (leido) {
         try {
-          return (await leido)[id];
+          // **Por `hasOwnProperty` y no por índice**: con un id que se llame
+          // «constructor» o «toString», leerlo derecho devuelve algo del
+          // prototipo en vez de `undefined`. Hoy los ids son de Drive o UUID y
+          // no pasa, pero este proyecto ya se tropezó una vez con esto.
+          const todo = await leido;
+          return Object.prototype.hasOwnProperty.call(todo, id) ? todo[id] : undefined;
         } catch {
           // La lectura entera falló: se pregunta por este solo, como antes.
         }

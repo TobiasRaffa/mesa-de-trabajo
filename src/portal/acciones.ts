@@ -406,11 +406,21 @@ export async function guardarCambiosDePieza(
   // veces, y la lógica que sigue un pedido copiado de Drive por su id ya no
   // sabría cuál seguir. Se juntan por id y gana el último texto, que es lo que
   // el cliente dejó escrito.
+  // **El identificador también se acota, y además tiene que tener forma.** El
+  // texto y la cantidad ya estaban topeados; el id llegaba crudo del navegador
+  // y se guardaba tal cual. Con cien cambios de ids de decenas de kilobytes se
+  // dejaba un documento de pieza enorme, y eso no se paga solo en disco: la
+  // colección entera se lee en cada dibujado del árbol y del tablero.
+  //
+  // Las tres formas que arma la aplicación: el identificador que genera el
+  // portal, `drive:<id>` y `corregido:<id>`.
+  const FORMA_DE_ID = /^(drive:|corregido:)?[A-Za-z0-9_-]{1,100}$/;
+
   const porId = new Map<string, string>();
   for (const cambio of cambios) {
     const texto = String(cambio?.texto ?? "").trim();
-    const id = String(cambio?.id ?? "");
-    if (!id || !texto) continue;
+    const id = String(cambio?.id ?? "").slice(0, 120);
+    if (!id || !texto || !FORMA_DE_ID.test(id)) continue;
     porId.set(id, texto.slice(0, LARGO_MAXIMO));
   }
   const recibidos: Cambio[] = [...porId].map(([id, texto]) => ({ id, texto }));

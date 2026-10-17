@@ -273,18 +273,26 @@ async function enGestion(
   // por cliente, en cada visita a la pantalla que más se abre del día. Con
   // ocho clientes de cinco carpetas son cuarenta viajes de red para dibujar
   // una lista cerrada. Es el mismo atajo que ya usa `subcarpetasDeCarpeta`.
+  //
+  // **Un cliente que Drive no contesta no se lleva puestos a los demás.** Con
+  // `Promise.all`, una carpeta a la que dejaron de dar acceso —o un 500 de
+  // Google— rechazaba la promesa entera y la pantalla de Clientes se iba a
+  // «no pude leer Drive» para los otros siete, que estaban bien. `lib/` ya
+  // había tomado la decisión contraria y la dejó escrita; acá faltaba.
   const deTrabajoPorCliente = new Map<string, string[]>();
-  await Promise.all(
-    clientes
-      .filter((c) => c.habilitado)
-      .map(async (cliente) => {
-        const subcarpetas = await subcarpetasDe(cliente.id);
-        deTrabajoPorCliente.set(
-          cliente.id,
-          subcarpetas.filter((c) => !esCarpetaReservada(c.name)).map((c) => c.id)
-        );
-      })
-  );
+  const habilitados = clientes.filter((c) => c.habilitado);
+  const leidas = await Promise.allSettled(habilitados.map((c) => subcarpetasDe(c.id)));
+  habilitados.forEach((cliente, i) => {
+    const r = leidas[i];
+    // Sin carpetas: el cliente aparece igual, con lo que se sabe de él, en vez
+    // de desaparecer de la lista sin que nada lo explique.
+    deTrabajoPorCliente.set(
+      cliente.id,
+      r.status === "fulfilled"
+        ? r.value.filter((c) => !esCarpetaReservada(c.name)).map((c) => c.id)
+        : []
+    );
+  });
   const ajustes = await ajustesDeVarias([...deTrabajoPorCliente.values()].flat());
 
   return clientes.map((cliente): ClienteEnGestion => {

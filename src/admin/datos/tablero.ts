@@ -242,11 +242,17 @@ export async function elTablero(): Promise<Tablero> {
     leerUnaVez(),
   ]);
 
-  const porCliente = await Promise.all(
+  // **Un cliente que Drive no contesta no apaga el tablero entero.** Con
+  // `Promise.all`, un 500 de Google para una sola cuenta rechazaba todo y la
+  // pantalla se iba a «no pude leer Drive» para las demás, que estaban bien.
+  // Es la misma decisión que `lib/carpetas.ts` y `lib/acceso.ts` ya habían
+  // tomado: un problema de una cuenta no invalida a las otras.
+  const leidos = await Promise.allSettled(
     clientes.map((cliente) =>
       carpetasDelCliente(cliente, sinLeer[cliente.id] ?? 0, lecturas)
     )
   );
+  const porCliente = leidos.map((r) => (r.status === "fulfilled" ? r.value : []));
 
   return {
     // **Una carpeta vacía no va al tablero.** Estaba y no decía nada: ni
@@ -284,7 +290,9 @@ async function carpetasDelCliente(
   const diasDelCliente = lecturas.plazos[cliente.id];
   const deQuienEsElCliente = responsableEn(lecturas, cliente.id);
 
-  return Promise.all(
+  // Y una carpeta rota no se lleva la rama entera del cliente: las subcarpetas
+  // ya tenían su red más abajo, faltaba este escalón.
+  const ramas = await Promise.allSettled(
     carpetas
       .filter((c) => !esCarpetaReservada(c.name))
       .map((carpeta) =>
@@ -298,6 +306,8 @@ async function carpetasDelCliente(
         )
       )
   );
+
+  return ramas.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 }
 
 /**
