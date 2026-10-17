@@ -20,9 +20,7 @@ import {
   type Puerta,
 } from "@/lib/permisos";
 import { enUnPedido } from "@/lib/porPedido";
-
-const sinDetalle = (mensaje: string, codigo: number) =>
-  new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
+import { sinDetalle } from "@/lib/respuestas";
 
 /**
  * Los tipos que el navegador puede mostrar sin bajarlos, y que además son

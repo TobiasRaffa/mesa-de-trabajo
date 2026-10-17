@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { ponerPlazo, piezasDeLaCarpeta, esCarpetaMia, subcarpetasDe } = vi.hoisted(() => ({
   ponerPlazo: vi.fn(async () => {}),
   piezasDeLaCarpeta: vi.fn(),
+  esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   // Drive: por omisión, ninguna carpeta tiene subcarpetas.
   subcarpetasDe: vi.fn(async (_id: string): Promise<Array<{ id: string; name: string }>> => []),
@@ -37,7 +38,7 @@ vi.mock("@/lib/sesion", () => ({
 
 vi.mock("@/admin/datos/clientes", () => ({
   esCarpetaMia,
-  esClienteReal: vi.fn(async () => true),
+  esClienteMioAunqueApagado: vi.fn(async () => true),
   misClientes: vi.fn(async () => [{ id: "cliente" }]),
   todosMisClientes: vi.fn(async () => [{ id: "cliente" }]),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),

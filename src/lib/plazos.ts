@@ -15,7 +15,7 @@
 import { almacenHeredable } from "@/lib/almacenHeredable";
 import { diasValidos } from "@/lib/dias";
 
-export { DIAS_POSIBLES, DIAS_POR_OMISION, diasValidos, plazoQueCorre } from "@/lib/dias";
+export { diasValidos, plazoQueCorre } from "@/lib/dias";
 
 const almacen = almacenHeredable<number>("plazos", diasValidos);
 

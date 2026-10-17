@@ -7,6 +7,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // pregunta a `lib/carpetas` directamente: pasa por acá, que es donde se
 // recorta por alcance.
 vi.mock("@/admin/datos/clientes", () => ({
+  esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),
   miCliente: vi.fn(async () => ({ id: "cliente" })),

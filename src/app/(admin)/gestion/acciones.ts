@@ -37,6 +37,7 @@ import {
   clienteDeMiCarpeta,
   clienteDeMiCarpetaOFalla,
   esCarpetaMia,
+  esClienteMioAunqueApagado,
   esDeMisClientes,
   miCliente,
   misAvisos,
@@ -104,14 +105,7 @@ import {
   type Seccion,
 } from "@/dominio/roles";
 import { contenidoDe, heredadoDelCliente } from "@/admin/datos/arbol";
-import {
-  contenidoDeMiCarpeta,
-  conversacionDeMiCliente,
-  historiaDeLaCarpeta,
-  type Abierta as LaAbierta,
-  type Charla,
-  type Historia,
-} from "@/admin/datos/lecturas";
+import { contenidoDeMiCarpeta, type Abierta as LaAbierta } from "@/admin/datos/lecturas";
 import { enUnPedido } from "@/lib/porPedido";
 import { marcarVistos } from "@/lib/avisos";
 import {
@@ -232,25 +226,6 @@ export async function guardarCarpeta(_previo: unknown, formulario: FormData) {
 // ---------------------------------------------------------------------------
 // Clientes
 
-/**
- * Si ese cliente existe y le toca a quien pregunta.
- *
- * **Cuenta también los apagados, y hace falta que sea así.** Miraba
- * `misClientes()`, que son los habilitados: apagar un cliente era un camino de
- * ida, porque `cambiarCliente(id, "si")` contestaba «Ese cliente no existe»
- * sobre el botón que la propia pantalla seguía dibujando —el árbol lista los
- * apagados justamente para poder volver a prenderlos—. Lo mismo alcanzaba a la
- * clave y al teléfono. Lo que separa «no es tuyo» de «está apagado» es el
- * alcance, y eso lo sigue mirando `todosMisClientes`.
- */
-async function esClienteReal(id: string): Promise<boolean> {
-  if (!id) return false;
-  try {
-    return (await todosMisClientes()).some((c) => c.id === id);
-  } catch {
-    return false;
-  }
-}
 
 export async function cambiarCliente(_previo: unknown, formulario: FormData) {
   if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
@@ -258,7 +233,7 @@ export async function cambiarCliente(_previo: unknown, formulario: FormData) {
   const clienteId = String(formulario.get("clienteId") ?? "");
   const habilitado = formulario.get("habilitado") === "si";
 
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
 
@@ -283,7 +258,7 @@ export async function cambiarVerEnDrive(_previo: unknown, formulario: FormData) 
   const clienteId = String(formulario.get("clienteId") ?? "");
   const ver = formulario.get("verEnDrive") === "si";
 
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
 
@@ -304,7 +279,7 @@ export async function renovarLinkDeCliente(_previo: unknown, formulario: FormDat
 
   const clienteId = String(formulario.get("clienteId") ?? "");
 
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
 
@@ -335,7 +310,7 @@ export async function ponerTagDeCliente(_previo: unknown, formulario: FormData) 
   if (!(await contrasenaDeQuienEsta(contrasena))) {
     return { ok: false as const, motivo: "Esa contraseña no es la tuya." };
   }
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
   if (tag.length < 3) {
@@ -361,7 +336,7 @@ export async function ponerTelefonoDeCliente(_previo: unknown, formulario: FormD
   const clienteId = String(formulario.get("clienteId") ?? "");
   const telefono = String(formulario.get("telefono") ?? "");
 
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false as const, motivo: "Ese cliente no existe." };
   }
 
@@ -509,7 +484,7 @@ export async function escribirComoAgencia(
   texto: string
 ): Promise<RespuestaDeChat> {
   if (!(await puedoAlgunaDe(EN_CHAT))) return NO_ES_TUYO;
-  if (!(await esClienteReal(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false, motivo: "Ese cliente no existe." };
   }
 
@@ -1228,7 +1203,7 @@ async function nivelReal(
   carpetaId?: string
 ): Promise<{ ok: true; debajo: string[] } | { ok: false; motivo: string }> {
   if (nivel === "cliente") {
-    if (!(await esClienteReal(id))) return { ok: false, motivo: "Ese cliente no existe." };
+    if (!(await esClienteMioAunqueApagado(id))) return { ok: false, motivo: "Ese cliente no existe." };
     // Las piezas sueltas de la raíz también heredan del cliente.
     return {
       ok: true,
@@ -1303,18 +1278,6 @@ export async function guardarResponsable(
 // ---------------------------------------------------------------------------
 // El equipo
 
-/**
- * Le pone o le cambia la contraseña a alguien del equipo.
- *
- * **Cualquiera del equipo puede cambiársela a cualquiera**, y es a propósito:
- * son tres personas en una oficina que ya comparten los clientes, los archivos
- * y la caja. La que se la olvida gira la silla y se la piden a la de al lado.
- * Un correo de recuperación sería un camino de entrada más para cuidar, a
- * cambio de resolver algo que se resuelve girando la silla.
- *
- * Nunca se guarda lo escrito: se guarda una huella, y en otro archivo que el
- * navegador no ve nunca.
- */
 /**
  * **Dar de alta es un correo y un rol. No hay contraseña acá.**
  *
@@ -1793,7 +1756,7 @@ export async function marcarAvisosVistos(ids?: string[]): Promise<void> {
 /** La agencia leyó la conversación de un cliente. */
 export async function marcarChatLeido(clienteId: string): Promise<void> {
   if (!(await puedoAlgunaDe(EN_CHAT))) return;
-  if (!(await esClienteReal(clienteId))) return;
+  if (!(await esClienteMioAunqueApagado(clienteId))) return;
   await marcarLeido("agencia", clienteId);
   revalidatePath("/gestion", "layout");
 }
@@ -1813,7 +1776,7 @@ export type Abierta = LaAbierta;
 export async function abrirCliente(clienteId: string): Promise<Abierta> {
   if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
   return enUnPedido(async () => {
-    if (!(await esClienteReal(clienteId))) {
+    if (!(await esClienteMioAunqueApagado(clienteId))) {
       return { ok: false, motivo: "Ese cliente no existe." };
     }
     try {
@@ -1848,24 +1811,6 @@ export async function abrirCarpeta(
 }
 
 /**
- * Todo lo que pasó en una carpeta, pieza por pieza.
- *
- * **Es lo que hace que la ventana del tablero sirva.** Mostraba el nombre y el
- * estado de cada pieza, y para saber qué había pedido el cliente —o qué
- * escribieron encima del archivo en Drive— había que irse a la pantalla de la
- * carpeta. Cuatro pantallas para contestar «¿por qué está frenado esto?».
- *
- * Va aparte de `abrirCarpeta` a propósito: eso dibuja el árbol y se pide
- * seguido; esto pregunta además por los comentarios de Drive —una vuelta por
- * pieza— y solo hace falta cuando alguien abre una ventana. La ventana la pide
- * por `/api/gestion/historia`, que no hace fila; es la misma función.
- */
-export async function historiaDeCarpeta(carpetaId: string): Promise<Historia> {
-  if (!(await puedoAlgunaDe(ABREN_CARPETAS))) return NO_ES_TUYO;
-  return enUnPedido(async () => historiaDeLaCarpeta(carpetaId, await misSecciones()));
-}
-
-/**
  * Prende o apaga: una carpeta, una subcarpeta o una pieza.
  *
  * Recibe **varios** identificadores porque una pieza son varios archivos —sus
@@ -1891,28 +1836,4 @@ export async function cambiarVisibilidad(
   for (const id of ids) await mostrarUOcultar(id, visible);
   revalidatePath("/gestion");
   return { ok: true };
-}
-
-/**
- * Los mensajes de un cliente, para la app de gestión.
- *
- * La ruta `/api/conversacion` es del portal y pide su galleta. El chat de
- * gestión pregunta por `/api/gestion/chat`, que es esta misma lectura con la
- * sesión de la agencia y sin hacer fila detrás de las acciones: con el reloj
- * de seis segundos, mandar un mensaje esperaba a que volviera la pregunta.
- * Esta queda por si alguien la llama desde el servidor.
- */
-export async function traerConversacion(
-  clienteId: string,
-  /**
-   * Traer también lo de antes.
-   *
-   * Por omisión llega solo el hilo vivo: lo viejo se pide a mano desde «ver lo
-   * anterior». Preguntarlo cada seis segundos con tres años de charla adentro
-   * sería pagar justo el precio que el techo vino a sacar.
-   */
-  entera = false
-): Promise<Charla> {
-  if (!(await puedoAlgunaDe(EN_CHAT))) return NO_ES_TUYO;
-  return enUnPedido(() => conversacionDeMiCliente(clienteId, entera));
 }

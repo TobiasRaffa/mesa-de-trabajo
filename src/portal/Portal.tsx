@@ -20,7 +20,7 @@
 
 import { CALENDARIO_ACTIVO } from "@/dominio/agencia";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Evento, Pieza } from "@/dominio/pieza";
+import { esperaAlCliente, type Evento, type Pieza } from "@/dominio/pieza";
 import { Ampliada, type Lamina } from "@/ui/Ampliada";
 import { Boton, BotonEnlace } from "@/ui/Boton";
 import { Calendario, otroMes, type PiezaEnCalendario } from "@/ui/Calendario";
@@ -121,7 +121,16 @@ export function Portal({ datos }: { datos: PortalDeCliente }) {
           */}
           {/* Sin carpetas no hay conversación que abrir —el hilo cuelga de
               una carpeta— así que lo único honesto es decir por dónde
-              preguntar. */}
+              preguntar.
+
+              **El párrafo faltaba.** Los dos comentarios de arriba discutían
+              en detalle qué tenía que decir y debajo no había texto: quedaba
+              el nombre del cliente y un título solo, que es lo primero que ve
+              un cliente nuevo. */}
+          <p className="mt-3 text-normal text-tinta-suave">
+            Cuando el equipo te entregue algo, lo vas a ver acá. Si esperabas
+            ver algo, escribinos por donde nos venís hablando.
+          </p>
         </div>
       </div>
     );
@@ -490,15 +499,16 @@ function Revision({
    * Es la misma pregunta que contesta `enTuCancha` para la carpeta abierta,
    * pero para cualquiera de la lista: la barra necesita saberlo de todas sin
    * abrirlas.
+   *
+   * **La contesta el dominio.** Estaba escrita a mano tres veces en este
+   * archivo —acá, en `enTuCancha` y en la condición del plazo—, y el
+   * comentario de `esperaAlCliente` ya decía «se contaba a mano en tres
+   * lugares». El portal era uno de esos tres. Con un estado nuevo, el renglón
+   * de la carpeta, el cartel de «para revisar» y el semáforo del plazo podían
+   * contestar distinto.
    */
   function pendientesDe(c: CarpetaDeTrabajo): number {
-    return c.piezas.filter(
-      (p) =>
-        !p.enviada &&
-        (p.estado === "entregada" ||
-          p.estado === "en_revision" ||
-          p.estado === "cambios_marcados")
-    ).length;
+    return c.piezas.filter(esperaAlCliente).length;
   }
 
   // **En qué cancha está cada pieza, dicho con todas las letras.** La
@@ -507,13 +517,7 @@ function Revision({
   // Así que la lista se parte en tres: lo que espera su decisión, lo que ya
   // tiene el equipo, y lo aprobado. Una pieza que se manda al equipo se va del
   // primer grupo sola; cuando vuelve, vuelve a aparecer ahí.
-  const enTuCancha = piezas.filter(
-    (p) =>
-      !p.enviada &&
-      (p.estado === "entregada" ||
-        p.estado === "en_revision" ||
-        p.estado === "cambios_marcados")
-  );
+  const enTuCancha = piezas.filter(esperaAlCliente);
   const canceladas = piezas.filter((p) => p.estado === "cancelada");
   const conElEquipo = piezas.filter(
     (p) => p.estado !== "final" && p.estado !== "cancelada" && !enTuCancha.includes(p)
@@ -522,28 +526,24 @@ function Revision({
     {
       clave: "vos",
       titulo: "Para revisar",
-      explica: "",
       tono: "bg-lima text-tinta",
       piezas: enTuCancha,
     },
     {
       clave: "equipo",
       titulo: "En proceso",
-      explica: "",
       tono: "bg-hueco text-tinta-suave",
       piezas: conElEquipo,
     },
     {
       clave: "aprobadas",
       titulo: "Aprobadas",
-      explica: "",
       tono: "bg-hueco text-tinta-suave",
       piezas: aprobadas,
     },
     {
       clave: "canceladas",
       titulo: "Canceladas",
-      explica: "",
       tono: "bg-hueco text-apagado",
       piezas: canceladas,
     },
@@ -1007,9 +1007,6 @@ function Revision({
                         >
                           {grupo.titulo} · {grupo.piezas.length}
                         </span>
-                        {grupo.explica && (
-                          <span className="text-menudo text-apagado">{grupo.explica}</span>
-                        )}
                       </h3>
             <ul className="mt-3 divide-y divide-linea border-y border-linea">
               {grupo.piezas.map((pieza) => (
@@ -1063,11 +1060,7 @@ function Revision({
                         {/* Hasta cuándo se lo espera. Es el mismo plazo que ve
                             la agencia: sin esto, «vence mañana» era un dato que
                             tenía todo el mundo menos quien tenía que decidir. */}
-                        {pieza.vence &&
-                          !pieza.enviada &&
-                          (pieza.estado === "entregada" ||
-                            pieza.estado === "en_revision" ||
-                            pieza.estado === "cambios_marcados") && (
+                        {pieza.vence && esperaAlCliente(pieza) && (
                             <span
                               className={`text-micro font-extrabold uppercase tracking-wider ${
                                 situacionDelPlazo(pieza.vence).situacion === "vencido"

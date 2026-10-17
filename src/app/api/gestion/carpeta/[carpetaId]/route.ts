@@ -13,9 +13,7 @@ import { contenidoDeMiCarpeta } from "@/admin/datos/lecturas";
 import { DIAS_POR_OMISION, diasValidos } from "@/lib/dias";
 import { quienPideEn, type Puerta } from "@/lib/permisos";
 import { enUnPedido } from "@/lib/porPedido";
-
-const sinDetalle = (mensaje: string, codigo: number) =>
-  new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
+import { sinDetalle } from "@/lib/respuestas";
 
 /**
  * A quién sirve esta ruta: las mismas secciones que la acción —el árbol de

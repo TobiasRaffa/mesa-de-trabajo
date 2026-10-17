@@ -11,9 +11,7 @@ import { comoCsv, historialDelCliente } from "@/admin/datos/historial";
 import { cabeceraDeDescarga } from "@/lib/descargas";
 import { datosDeCarpeta } from "@/lib/google";
 import { quienPideDe, type Puerta } from "@/lib/permisos";
-
-const sinDetalle = (mensaje: string, codigo: number) =>
-  new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
+import { sinDetalle } from "@/lib/respuestas";
 
 /**
  * A quién sirve esta ruta.

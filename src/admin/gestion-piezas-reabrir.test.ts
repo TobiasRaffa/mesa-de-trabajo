@@ -20,6 +20,7 @@ vi.mock("@/lib/sesion", () => ({
   contrasenaDeQuienEsta: vi.fn(async () => true),
 }));
 vi.mock("@/admin/datos/clientes", () => ({
+  esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),
   clienteDeMiCarpetaOFalla: vi.fn(async () => ({ id: "cliente" })),

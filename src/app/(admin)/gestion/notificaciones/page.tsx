@@ -9,7 +9,6 @@
 // al lado. La lista es la bandeja, y nada más.
 
 import { misAvisos } from "@/admin/datos/clientes";
-import { correoConfigurado } from "@/lib/correo";
 import { quienSoy } from "@/lib/sesion";
 import { Bandeja } from "@/admin/Bandeja";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
@@ -29,7 +28,6 @@ export default async function Notificaciones() {
       <EncabezadoDePagina titulo="Notificaciones" />
       <Bandeja
         avisos={avisos}
-        correoConfigurado={correoConfigurado()}
         yo={yo?.nombre}
       />
     </main>

@@ -147,8 +147,9 @@ describe("la conversación por la ruta es solo del cliente", () => {
 
     expect(
       await quienPideDe(CLIENTE, GALLETAS, DE_LA_CONVERSACION),
-      "Del lado de la agencia el chat va por una acción, que además lo marca " +
-        "leído. Una segunda puerta a lo mismo es un segundo criterio."
+      "Del lado de la agencia el chat va por `/api/gestion/chat`, que pide " +
+        "otra galleta. No son dos criterios: las dos salen de la misma " +
+        "función de @/admin/datos/lecturas, y marcar leído es aparte."
     ).toBeNull();
   });
 });

@@ -22,9 +22,7 @@ import {
   leerConversacion,
   leerConversacionEntera,
 } from "@/lib/conversaciones";
-
-const sinDetalle = (mensaje: string, codigo: number) =>
-  new Response(mensaje, { status: codigo, headers: { "Content-Type": "text/plain" } });
+import { sinDetalle } from "@/lib/respuestas";
 
 /**
  * A quién sirve esta ruta.

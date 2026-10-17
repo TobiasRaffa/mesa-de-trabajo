@@ -19,7 +19,7 @@
 
 import { contenidoDe, type Contenido, type Heredado } from "@/admin/datos/arbol";
 import { historiaDeMiCarpeta } from "@/admin/datos/carpetas";
-import { puedoAbrirLaCarpeta, todosMisClientes } from "@/admin/datos/clientes";
+import { esClienteMioAunqueApagado, puedoAbrirLaCarpeta } from "@/admin/datos/clientes";
 import type { Seccion } from "@/dominio/roles";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import {
@@ -101,20 +101,6 @@ export type Charla =
   | { ok: true; mensajes: Mensaje[]; hayAnteriores: boolean }
   | { ok: false; motivo: string };
 
-/**
- * Si ese cliente existe y le toca a quien pregunta.
- *
- * **Cuenta también los apagados**, igual que las acciones: el chat de un
- * cliente apagado se sigue pudiendo leer desde su ficha.
- */
-async function esMiCliente(id: string): Promise<boolean> {
-  if (!id) return false;
-  try {
-    return (await todosMisClientes()).some((c) => c.id === id);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Los mensajes de un cliente, del lado de la agencia.
@@ -127,7 +113,7 @@ export async function conversacionDeMiCliente(
   clienteId: string,
   entera: boolean
 ): Promise<Charla> {
-  if (!(await esMiCliente(clienteId))) {
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
     return { ok: false, motivo: "Ese cliente no existe." };
   }
   try {

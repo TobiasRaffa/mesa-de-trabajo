@@ -34,7 +34,6 @@ export function Bandeja({
   yo,
 }: {
   avisos: AvisoMio[];
-  correoConfigurado: boolean;
   /** Cómo te llamás: sirve para no decir «para vos» en cada renglón. */
   yo?: string;
 }) {

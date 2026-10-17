@@ -22,7 +22,6 @@ export {
   diaEnBuenosAires,
   diasDeDiferencia,
   medianocheDeHoy,
-  ZONA,
 } from "@/dominio/tiempo";
 
 /** Cuándo vence una entrega enviada en `enviada` con `dias` corridos de plazo. */

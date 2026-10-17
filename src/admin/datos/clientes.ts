@@ -103,6 +103,31 @@ export async function clienteDeMiCarpetaOFalla(carpetaId: string): Promise<Clien
   return recortaA(await miAlcance(), [cliente]).length === 1 ? cliente : null;
 }
 
+/**
+ * Si ese cliente existe y le toca a quien pregunta.
+ *
+ * **Cuenta también los apagados, y hace falta que sea así.** Miraba
+ * `misClientes()`, que son los habilitados: apagar un cliente era un camino de
+ * ida, porque `cambiarCliente(id, "si")` contestaba «Ese cliente no existe»
+ * sobre el botón que la propia pantalla seguía dibujando —el árbol lista los
+ * apagados justamente para poder volver a prenderlos—. Lo mismo alcanzaba a la
+ * clave y al teléfono, y al chat, que se lee desde la ficha de un cliente
+ * apagado. Lo que separa «no es tuyo» de «está apagado» es el alcance, y eso lo
+ * sigue mirando `todosMisClientes`.
+ *
+ * Vive acá, con las demás, porque estaba escrita dos veces letra por letra —en
+ * las acciones y en las lecturas— con dos comentarios distintos explicando lo
+ * mismo, y este módulo es el único lugar por el que la gestión pide clientes.
+ */
+export async function esClienteMioAunqueApagado(id: string): Promise<boolean> {
+  if (!id) return false;
+  try {
+    return (await todosMisClientes()).some((c) => c.id === id);
+  } catch {
+    return false;
+  }
+}
+
 /** Si esa carpeta es de un cliente de los suyos. */
 export const esCarpetaMia = async (carpetaId: string): Promise<boolean> =>
   (await clienteDeMiCarpeta(carpetaId)) !== null;

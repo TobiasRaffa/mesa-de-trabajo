@@ -497,7 +497,10 @@ async function ramaDelTablero(
           entregadaEl: estado.entregadaEl,
           dias: plazoQueCorre(propios[suya], dias, undefined),
           vence: venceLaPieza(estado.entregadaEl, propios[suya], dias),
-          esperandoAlCliente: !estado.enviada && esperaAlCliente(estado),
+          // Sin el `!enviada` de más: `esperaAlCliente` ya lo mira donde
+          // corresponde, y dos criterios para la misma pregunta en el mismo
+          // archivo es como el tablero y los recordatorios se separan.
+          esperandoAlCliente: esperaAlCliente(estado),
         },
         {
           clienteId: cliente.id,

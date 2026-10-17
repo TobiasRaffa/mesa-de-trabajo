@@ -33,7 +33,7 @@ export default async function TableroPagina() {
   // **Todo sale a la vez.** El equipo, los avisos y quién mira se pedían
   // recién cuando terminaba el tablero, que es lo lento: tres esperas más en
   // fila detrás de la más larga. Los avisos ya los leyó la barra de este mismo
-  // render, y se reusan (ver `recordadaPorPedido` en `@/lib/avisos`).
+  // render, y se reusan (ver `recordadaPorPedido` en `@/lib/porPedido`).
   const equipo = equipoParaElegir();
   const avisos = misAvisos();
   const yo = quienSoy();
