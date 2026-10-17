@@ -47,6 +47,7 @@ import {
   type Hito,
 } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
+import { comoSeLoDecimos } from "@/portal/comoSeLoDecimos";
 
 /** Quién figura en la historia. Cuando existan los usuarios, sale de la sesión. */
 const CLIENTE = "Cliente";
@@ -341,7 +342,8 @@ export async function moverPieza(
     return { commit: pieza };
   });
 
-  if ("abort" in cambio) return { ok: false, motivo: cambio.abort };
+  // Dicho para el cliente: lo del dominio es para el registro y para gestión.
+  if ("abort" in cambio) return { ok: false, motivo: comoSeLoDecimos(cambio.abort) };
   const pieza = cambio.pieza;
 
   // Se le avisa al equipo. Es el bucle que este proyecto vino a cerrar: hasta
@@ -462,7 +464,8 @@ export async function guardarCambiosDePieza(
     return { commit: pieza };
   });
 
-  if ("abort" in cambio) return { ok: false, motivo: cambio.abort };
+  // Dicho para el cliente: lo del dominio es para el registro y para gestión.
+  if ("abort" in cambio) return { ok: false, motivo: comoSeLoDecimos(cambio.abort) };
   return { ok: true, pieza: paraElCliente(cambio.pieza) };
 }
 

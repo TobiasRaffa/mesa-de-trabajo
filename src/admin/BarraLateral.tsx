@@ -115,6 +115,11 @@ export function BarraLateral({
       <div className="flex items-center gap-3 lg:block">
         <Link
           href={RUTA_DE[arriba[0] ?? abajo[0] ?? "clientes"]}
+          // **En el celular adentro solo hay un SVG escondido a los lectores**,
+          // así que este enlace se anunciaba como «enlace» y nada más. En
+          // pantalla grande el nombre de la marca ya lo nombra, pero el rótulo
+          // no molesta: es el mismo destino.
+          aria-label="Ir al inicio"
           className="shrink-0 transition-opacity hover:opacity-80"
         >
           {/* Solo el logo: el nombre y la bajada dicen de quién es la

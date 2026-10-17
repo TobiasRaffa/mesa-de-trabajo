@@ -78,6 +78,16 @@ type Props = {
   onEditarCambio: (id: string, texto: string) => void | Promise<unknown>;
   onBorrarCambio: (id: string) => void;
   onEnviarEsta: () => void;
+  /**
+   * Hay algo en camino para esta pieza.
+   *
+   * **Aprobar no acusaba recibo.** El estado existía en el portal pero no
+   * bajaba hasta acá: desde el teléfono, con datos móviles y Drive de por
+   * medio, pasaban segundos en los que la pantalla no hacía absolutamente
+   * nada. El cliente tocaba de nuevo —el freno de re-entrada lo descartaba en
+   * silencio, que es lo correcto— y seguía sin pasar nada visible.
+   */
+  enCamino?: boolean;
   onAmpliar: (laminas: Lamina[]) => void;
   /** Lo que contestó el servidor cuando dijo que no. Se muestra acá adentro. */
   rechazo?: string | null;
@@ -105,6 +115,7 @@ export function RevisarPieza({
   onEditarCambio,
   onBorrarCambio,
   onEnviarEsta,
+  enCamino = false,
   onAmpliar,
   rechazo,
   firma = null,
@@ -528,6 +539,7 @@ export function RevisarPieza({
                   {quedanRondas ? (
                     <Boton
                       variante="contorno"
+                      disabled={enCamino}
                       onClick={() => {
                         onEvento({ tipo: "pedir_cambios" });
                         setEscribiendo("nuevo");
@@ -535,16 +547,17 @@ export function RevisarPieza({
                       }}
                     >
                       <IconoEditar />
-                      Pedir cambios
+                      {enCamino ? "Un segundo…" : "Pedir cambios"}
                     </Boton>
                   ) : (
                     <span className="flex flex-col items-center gap-0.5">
                       <Boton
                         variante="contorno"
+                        disabled={enCamino}
                         onClick={() => onEvento({ tipo: "pedir_revision_extra" })}
                       >
                         <IconoEditar />
-                        Pedir una revisión adicional
+                        {enCamino ? "Un segundo…" : "Pedir una revisión adicional"}
                       </Boton>
                       {/* En un renglón y no en un `title`: en el teléfono no
                           existe, y es justo la frase que contesta «¿y ahora
@@ -557,6 +570,7 @@ export function RevisarPieza({
                   <span className="flex flex-col items-center gap-0.5">
                     <Boton
                       variante="aprobar"
+                      disabled={enCamino}
                       onClick={() =>
                         firma === null
                           ? onEvento({ tipo: "aprobar", por: "cliente" })
@@ -564,7 +578,7 @@ export function RevisarPieza({
                       }
                     >
                       <IconoAprobar />
-                      Aprobar
+                      {enCamino ? "Aprobando…" : "Aprobar"}
                     </Boton>
                     {firma !== null && (
                       <span className="text-micro text-apagado">

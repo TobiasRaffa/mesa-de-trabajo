@@ -108,10 +108,13 @@ export function Seguimiento({
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+      {/* Los `›` y la palabra «Final» usaban `linea`, que es el color de las
+          rayas: 1,34 de contraste sobre el papel. «Final» es justo lo que
+          explica qué falta, y no se leía. */}
       {anteriores.map((numero) => (
         <span key={numero} className="flex items-center gap-2">
           <span className="text-menudo font-semibold text-apagado">V{numero}</span>
-          <span aria-hidden="true" className="text-linea">
+          <span aria-hidden="true" className="text-apagado">
             ›
           </span>
         </span>
@@ -128,10 +131,10 @@ export function Seguimiento({
 
       {!aprobada && (
         <>
-          <span aria-hidden="true" className="text-linea">
+          <span aria-hidden="true" className="text-apagado">
             ›
           </span>
-          <span className="text-menudo font-semibold text-linea">Final</span>
+          <span className="text-menudo font-semibold text-apagado">Final</span>
         </>
       )}
 

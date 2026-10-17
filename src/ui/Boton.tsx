@@ -36,7 +36,11 @@ const VARIANTES: Record<Variante, string> = {
 
 const TAMANOS: Record<Tamano, string> = {
   normal: "min-h-toque px-6 text-normal gap-2",
-  chico: "h-9 px-4 text-menudo gap-1.5",
+  // **Chico solo donde hay mouse.** 36 px contra los 44 de `--spacing-toque`,
+  // y en el celular eran «Guardar» y «Cancelar» del cambio que el cliente
+  // acababa de escribir, pegados a 8 px uno del otro. En el teléfono vale el
+  // mínimo de siempre; apretado se queda para el escritorio.
+  chico: "min-h-toque sm:h-9 sm:min-h-0 px-4 text-menudo gap-1.5",
 };
 
 const BASE =

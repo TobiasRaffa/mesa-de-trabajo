@@ -286,9 +286,13 @@ function VistaMes({
           if (delDia.length === 0) {
             return (
               <div key={dia} className="min-h-24 bg-lienzo/50 p-2">
+                {/* `apagado` y no `linea`: aquel es el color de las rayas y
+                    sobre esta celda da 1,44 de contraste —ilegible—, así que la
+                    grilla del mes se veía sin fechas y había que contar
+                    casilleros para saber qué día era. */}
                 <span
                   className={`text-menudo font-bold ${
-                    esDeHoy(dia) ? "text-acento" : "text-linea"
+                    esDeHoy(dia) ? "text-acento" : "text-apagado"
                   }`}
                 >
                   {dia}

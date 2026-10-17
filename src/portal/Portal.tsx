@@ -847,13 +847,23 @@ function Revision({
         className="order-2 min-w-0 flex-1 px-5 py-8 sm:px-8
                    lg:col-start-2 lg:row-span-2 lg:row-start-1"
       >
+        {/* **Se anuncian.** Eran dos párrafos pelados: quien usa un lector de
+            pantalla tocaba «Enviar revisión», la ventana se cerraba y no se
+            enteraba de que había salido. El mismo mensaje adentro de
+            `RevisarPieza` ya se anunciaba, y la puerta también. */}
         {aviso && (
-          <p className="mb-5 border-l-4 border-acento bg-acento-tenue px-5 py-4 text-normal font-semibold text-acento">
+          <p
+            role="status"
+            className="mb-5 border-l-4 border-acento bg-acento-tenue px-5 py-4 text-normal font-semibold text-acento"
+          >
             {aviso}
           </p>
         )}
         {rechazo && (
-          <p className="mb-5 border-l-4 border-espera-borde bg-espera-tenue px-5 py-4 text-normal font-semibold text-espera">
+          <p
+            role="alert"
+            className="mb-5 border-l-4 border-espera-borde bg-espera-tenue px-5 py-4 text-normal font-semibold text-espera"
+          >
             {rechazo}
           </p>
         )}
@@ -893,8 +903,9 @@ function Revision({
                 href={carpeta.enlaceDrive}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-tinta/40 px-3
-                           text-micro font-bold tracking-tight text-tinta transition-colors hover:bg-hueco"
+                className="inline-flex min-h-toque items-center gap-1.5 rounded-full border border-tinta/40 px-3
+                           text-micro font-bold tracking-tight text-tinta transition-colors
+                           hover:bg-hueco sm:min-h-8"
               >
                 <IconoDrive />
                 Ver carpeta en Drive
@@ -1086,7 +1097,7 @@ function Revision({
                       target="_blank"
                       rel="noreferrer noopener"
                       title={`Abrir ${pieza.nombre} en Drive`}
-                      className="grid h-10 w-10 shrink-0 place-items-center text-apagado
+                      className="grid size-toque shrink-0 place-items-center text-apagado
                                  transition-colors hover:bg-hueco hover:text-tinta"
                     >
                       <IconoDrive />
@@ -1115,6 +1126,9 @@ function Revision({
           // comparador abierto sobre una pieza que ya no era la que se miraba.
           key={piezaAbierta.id}
           pieza={piezaAbierta}
+          // Para que los botones digan que están trabajando. Es la misma marca
+          // que ya frenaba el doble toque; lo que faltaba era que se viera.
+          enCamino={ocupada === piezaAbierta.id}
           posicion={{ actual: abiertaIndice + 1, total: piezas.length }}
           onIr={(paso) => {
             const siguiente = (abiertaIndice + paso + piezas.length) % piezas.length;

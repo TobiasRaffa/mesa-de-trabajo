@@ -274,7 +274,7 @@ export function Conversacion({
         role="dialog"
         aria-modal="true"
         aria-label={`Conversación con ${carpeta}`}
-        className="flex h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
+        className="flex h-full max-h-[88dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-tarjeta bg-lienzo sm:rounded-tarjeta"
       >
         {/* Arriba va con quién se habla, y nada más. Decía «Conversación» en
             grande y el nombre chiquito abajo: la palabra no informa nada —ya
@@ -307,8 +307,17 @@ export function Conversacion({
             </p>
           )}
 
+          {/* **Vacío decía literalmente nada**: un rectángulo gris entre el
+              encabezado y el campo, y el cliente sin saber si cargaba, si
+              falló o si no había nada. El texto existía y se perdió al
+              agregar el caso de error; con el error puesto no va, porque el
+              error ya lo explica. */}
           {mensajes.length === 0 ? (
-            null
+            !error && (
+              <p className="mt-8 text-center text-normal text-apagado">
+                Todavía no hablaron por acá.
+              </p>
+            )
           ) : (
             <ul className="flex flex-col">
               {mensajes.map((mensaje, i) => {
