@@ -12,6 +12,7 @@ import {
   cambiarCliente,
   cambiarVerEnDrive,
   ponerTelefonoDeCliente,
+  ponerVueltasDeCliente,
   renovarLinkDeCliente,
 } from "@/app/(admin)/gestion/acciones";
 import { LinkParaCompartir } from "@/admin/LinkParaCompartir";
@@ -22,6 +23,7 @@ import type { DelEquipo } from "@/lib/equipo";
 
 import { TITULO } from "@/admin/estilos";
 import { Interruptor } from "@/ui/Interruptor";
+import { VUELTAS_POR_OMISION } from "@/dominio/vueltas";
 
 export function ConfiguracionDeCliente({
   cliente,
@@ -37,11 +39,17 @@ export function ConfiguracionDeCliente({
   const [estadoLink, renovar, renovando] = useActionState(renovarLinkDeCliente, null);
   const [estadoDrive, verDrive, cambiandoDrive] = useActionState(cambiarVerEnDrive, null);
   const [estadoTel, guardarTel, guardandoTel] = useActionState(ponerTelefonoDeCliente, null);
+  const [estadoVueltas, guardarVueltas, guardandoVueltas] = useActionState(
+    ponerVueltasDeCliente,
+    null
+  );
   const apagado = !cliente.habilitado;
 
   useEffect(() => {
-    if (estado?.ok || estadoLink?.ok || estadoDrive?.ok || estadoTel?.ok) alGuardar();
-  }, [estado, estadoLink, estadoDrive, estadoTel, alGuardar]);
+    if (estado?.ok || estadoLink?.ok || estadoDrive?.ok || estadoTel?.ok || estadoVueltas?.ok) {
+      alGuardar();
+    }
+  }, [estado, estadoLink, estadoDrive, estadoTel, estadoVueltas, alGuardar]);
 
   /** Manda un sí o un no a la acción de servidor, como lo mandaba el formulario. */
   function poner(accion: (datos: FormData) => void, campo: string, si: boolean) {
@@ -122,6 +130,52 @@ export function ConfiguracionDeCliente({
             {guardandoTel ? "…" : "Guardar"}
           </button>
         </form>
+      </Renglon>
+
+      <Renglon titulo="Vueltas incluidas">
+        {/* **Lo que se acordó con este cliente.** Vacío son las de siempre;
+            cero es válido y distinto —hay trabajos que se entregan sin
+            vueltas—. Igual que el teléfono, se manda a mano para que un error
+            no borre lo que se estaba escribiendo. */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const datos = new FormData(e.currentTarget);
+            startTransition(() => guardarVueltas(datos));
+          }}
+          className="flex items-center gap-2"
+        >
+          <input type="hidden" name="clienteId" value={cliente.id} />
+          <input
+            type="number"
+            name="vueltas"
+            min={0}
+            max={10}
+            defaultValue={cliente.vueltasIncluidas ?? ""}
+            placeholder={String(VUELTAS_POR_OMISION)}
+            aria-label="Vueltas incluidas"
+            className="h-8 w-20 border border-linea bg-lienzo px-2 text-menudo
+                       focus:border-acento focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={guardandoVueltas}
+            className="h-8 rounded-full border-2 border-tinta px-3 text-menudo font-bold
+                       tracking-tight text-tinta transition-colors hover:bg-hueco disabled:opacity-40"
+          >
+            {guardandoVueltas ? "…" : "Guardar"}
+          </button>
+          <span className="text-micro text-apagado">
+            {cliente.vueltasIncluidas === undefined
+              ? `vacío: las de siempre (${VUELTAS_POR_OMISION})`
+              : "lo acordado con este cliente"}
+          </span>
+        </form>
+        {estadoVueltas && !estadoVueltas.ok && (
+          <p aria-live="polite" className="mt-1 text-menudo font-semibold text-alerta">
+            {estadoVueltas.motivo}
+          </p>
+        )}
       </Renglon>
 
       <Renglon titulo="Mostrar links a Drive">

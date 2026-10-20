@@ -29,11 +29,11 @@ import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
 import { fechaDeDia, publicacionesDe } from "@/lib/publicaciones";
 import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
-import { RONDAS_INCLUIDAS_POR_DEFECTO } from "@/dominio/pieza";
 import { clientePorId } from "@/lib/clientes";
 import { calcularVencimiento } from "@/lib/fechas";
 import { plazosDe, plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
+import { vueltasQueCorren } from "@/dominio/vueltas";
 
 /** Una vuelta anterior de la misma pieza. */
 export type VersionDePieza = {
@@ -127,7 +127,6 @@ export type PortalDeCliente = {
  * pedido de cambios entra o no. Escrita acá otra vez, la pantalla podía
  * prometer una ronda que la acción iba a rechazar.
  */
-const RONDAS_INCLUIDAS = RONDAS_INCLUIDAS_POR_DEFECTO;
 
 /** Solo se muestran las imágenes y los PDF: el resto no se puede revisar. */
 const MOSTRABLES = /^(image\/|application\/pdf$)/;
@@ -364,7 +363,10 @@ export async function portalDelCliente(
           archivos: pieza.versiones.map((v) => ({ id: v.archivo.id, version: v.numero })),
         })),
         deLaBase,
-        lasFirmas
+        lasFirmas,
+        // Las vueltas que se acordaron con este cliente: copiar un comentario
+        // puede gastar una.
+        vueltasQueCorren(laFicha?.vueltasIncluidas)
       );
 
       // En «Entregas finales» todo está aprobado por definición: llegó ahí
@@ -548,7 +550,7 @@ export async function portalDelCliente(
     carpetas: carpetas
       .filter((c) => c.piezas.length > 0)
       .sort((a, b) => Number(a.clase === "entregas") - Number(b.clase === "entregas")),
-    rondasIncluidas: RONDAS_INCLUIDAS,
+    rondasIncluidas: vueltasQueCorren(laFicha?.vueltasIncluidas),
     rondasExtra: 0,
   };
 }

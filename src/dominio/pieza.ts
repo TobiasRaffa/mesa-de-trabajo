@@ -19,6 +19,8 @@ import { diasDeDiferencia } from "@/dominio/tiempo";
  *   - cliente:  entregada, en_revision
  *   - nadie:    extra_pedida (espera una decisión interna), final, cancelada
  */
+
+import { VUELTAS_POR_OMISION } from "@/dominio/vueltas";
 export type Estado =
   /** La agencia la está trabajando. El cliente no la ve. */
   | "en_curso"
@@ -74,10 +76,17 @@ export type Resultado =
   | { ok: true; pieza: Pieza }
   | { ok: false; motivo: string };
 
-export const RONDAS_INCLUIDAS_POR_DEFECTO = 2;
+// Cuántas vueltas entran se negocia por cliente: vive en `dominio/vueltas.ts`
+// y se lee con `vueltasQueCorren(cliente.vueltasIncluidas)`. Acá adentro llega
+// ya resuelto, en cada `Pieza`.
 
-/** Una pieza recién creada, antes de mostrarle nada a nadie. */
-export function piezaNueva(rondasIncluidas = RONDAS_INCLUIDAS_POR_DEFECTO): Pieza {
+/**
+ * Una pieza recién creada, antes de mostrarle nada a nadie.
+ *
+ * Las vueltas se le pasan: son las del cliente, y este módulo no sabe de
+ * clientes. Sin argumento, las de siempre.
+ */
+export function piezaNueva(rondasIncluidas = VUELTAS_POR_OMISION): Pieza {
   return { estado: "en_curso", ronda: 0, rondasIncluidas, rondasExtra: 0 };
 }
 

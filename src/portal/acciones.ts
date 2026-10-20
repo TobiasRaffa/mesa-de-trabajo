@@ -18,7 +18,6 @@
 import { cookies } from "next/headers";
 import {
   aplicar,
-  RONDAS_INCLUIDAS_POR_DEFECTO,
   type Evento,
 } from "@/dominio/pieza";
 import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
@@ -48,6 +47,7 @@ import {
 } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { comoSeLoDecimos } from "@/portal/comoSeLoDecimos";
+import { vueltasQueCorren } from "@/dominio/vueltas";
 
 /** Quién figura en la historia. Cuando existan los usuarios, sale de la sesión. */
 const CLIENTE = "Cliente";
@@ -289,7 +289,7 @@ export async function moverPieza(
     return { ok: false, motivo: "Esa acción no se puede hacer desde el portal." };
   }
 
-  const rondasIncluidas = RONDAS_INCLUIDAS_POR_DEFECTO;
+  const rondasIncluidas = vueltasQueCorren(donde.cliente.vueltasIncluidas);
 
   // Quién firma. Del otro lado hay «Cliente»; al aprobar puede decir su
   // nombre, y queda al lado. Lo que llega se limpia acá, no se le cree.
@@ -388,9 +388,8 @@ export async function guardarCambiosDePieza(
   piezaId: string,
   cambios: Cambio[]
 ): Promise<RespuestaDePieza> {
-  if (!(await quienEntro(carpetaId))) {
-    return { ok: false, motivo: "No encontramos esa carpeta." };
-  }
+  const donde = await quienEntro(carpetaId);
+  if (!donde) return { ok: false, motivo: "No encontramos esa carpeta." };
 
   if (!(await piezaDeLaCarpeta(carpetaId, piezaId))) {
     return { ok: false, motivo: "No encontramos esa pieza." };
@@ -458,7 +457,7 @@ export async function guardarCambiosDePieza(
         {
           estado: guardada.estado,
           ronda: guardada.ronda,
-          rondasIncluidas: RONDAS_INCLUIDAS_POR_DEFECTO,
+          rondasIncluidas: vueltasQueCorren(donde.cliente.vueltasIncluidas),
           rondasExtra: guardada.rondasExtra,
         },
         { tipo: quiereMarcar ? "pedir_cambios" : "descartar_cambios" }
@@ -541,7 +540,7 @@ export async function enviarRevision(
         {
           estado: guardada.estado,
           ronda: guardada.ronda,
-          rondasIncluidas: RONDAS_INCLUIDAS_POR_DEFECTO,
+          rondasIncluidas: vueltasQueCorren(donde.cliente.vueltasIncluidas),
           rondasExtra: guardada.rondasExtra,
         },
         { tipo: "cerrar_revision" }

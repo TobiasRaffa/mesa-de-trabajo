@@ -1005,29 +1005,43 @@ describe("las puertas", () => {
  * equipo», que es exactamente lo que decía antes.
  */
 describe("las reglas del negocio no se escriben dos veces", () => {
-  it("cuántas rondas entran lo dice el dominio y nadie más", () => {
+  it("cuántas vueltas entran lo dice el cliente, y nadie lo escribe a mano", () => {
     // Estuvo escrito en cinco lugares: las acciones de gestión, dos veces las
-    // del portal, lo que el portal le muestra al cliente, y el dominio. El día
-    // que se pueda poner por cliente —que es donde se negocia de verdad—
-    // cambiar una y olvidar las otras deja al portal dejando pedir un cambio
-    // que el servidor rechaza, o al revés. Y no se nota: no falla nada, le
-    // falla al cliente.
+    // del portal, lo que el portal le muestra al cliente, y el dominio. Ahora
+    // se negocia por cliente, que es donde se negocia de verdad, y el número
+    // sale de `vueltasQueCorren(cliente.vueltasIncluidas)`.
+    //
+    // **Se prohíben también los alias.** Antes esto solo atajaba un literal
+    // numérico, así que los `const RONDAS_INCLUIDAS = RONDAS_INCLUIDAS_POR_DEFECTO`
+    // —que eran justo el problema que el comentario describía— pasaban los
+    // cinco. Lo que vale es preguntarle al cliente; el valor de omisión lo
+    // resuelve `vueltasQueCorren` y lo usan solo el formulario donde se elige
+    // y el constructor del dominio.
+    const PERMITIDOS = [
+      "src/dominio/vueltas.ts",
+      "src/dominio/pieza.ts",
+      // La pantalla donde se elige: muestra cuál es el número de omisión.
+      "src/admin/ConfiguracionDeCliente.tsx",
+      // El valor por omisión del parámetro, para quien no sabe de qué cliente es.
+      "src/lib/comentariosDelCliente.ts",
+    ];
+
     const culpables = SIN_PRUEBAS.filter((f) => {
-      if (relativo(f) === "src/dominio/pieza.ts") return false;
+      if (PERMITIDOS.includes(relativo(f))) return false;
       return readFileSync(f, "utf8")
         .split("\n")
         .filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*"))
         .some(
           (l) =>
-            /rondasIncluidas\s*[:=]\s*\d/.test(l) || /RONDAS_INCLUIDAS\s*=\s*\d/.test(l)
+            /rondasIncluidas\s*[:=]\s*\d/.test(l) || /\bVUELTAS_POR_OMISION\b/.test(l)
         );
     }).map(relativo);
 
     expect(
       culpables,
-      "Estos archivos escriben a mano cuántas rondas entran. Tiene que salir de " +
-        "RONDAS_INCLUIDAS_POR_DEFECTO en @/dominio/pieza, que es el único lugar " +
-        "que va a cambiar el día que se negocie por cliente."
+      "Estos escriben a mano cuántas vueltas entran, o usan el valor de " +
+        "omisión en vez de preguntarle al cliente. Va " +
+        "`vueltasQueCorren(cliente.vueltasIncluidas)`."
     ).toEqual([]);
   });
 });

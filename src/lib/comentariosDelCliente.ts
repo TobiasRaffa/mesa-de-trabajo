@@ -49,10 +49,11 @@ import {
   vieneDeDrive,
 } from "@/dominio/comentarios";
 import type { Cambio } from "@/lib/piezas";
-import { aplicar, puedeEscribirCambios, RONDAS_INCLUIDAS_POR_DEFECTO } from "@/dominio/pieza";
+import { aplicar, puedeEscribirCambios } from "@/dominio/pieza";
 import { comoFirmaElEquipo } from "@/lib/equipo";
 import { comentariosDeArchivo, type ComentarioDeDrive } from "@/lib/google";
 import { anotar, cambiarPieza, type EstadoDePieza } from "@/lib/piezas";
+import { VUELTAS_POR_OMISION } from "@/dominio/vueltas";
 
 /** Una pieza, con todos sus archivos: uno por vuelta. */
 export type PiezaConArchivos = {
@@ -99,7 +100,15 @@ export async function conLosComentariosDelCliente(
    * El portal llama a esto una vez por carpeta, y cada vez se volvía a leer el
    * equipo entero para lo mismo. Sin esto se lee acá, como siempre.
    */
-  firmasDelEquipo: () => Promise<string[]> = comoFirmaElEquipo
+  firmasDelEquipo: () => Promise<string[]> = comoFirmaElEquipo,
+  /**
+   * Cuántas vueltas entran con este cliente.
+   *
+   * Hace falta porque copiar un comentario puede mover la pieza a «cambios
+   * marcados», y eso gasta una vuelta: con el número equivocado, el cliente
+   * se quedaba sin vueltas antes o después de lo acordado.
+   */
+  vueltasDelCliente = VUELTAS_POR_OMISION
 ): Promise<ConComentarios> {
   if (piezas.length === 0) return { estados, sinCopiar: {} };
 
@@ -156,14 +165,14 @@ export async function conLosComentariosDelCliente(
       // Se pregunta primero sobre la foto, para no ir a la base cuando no hay
       // nada que escribir, que es casi siempre.
       let final = foto;
-      if (ponerAlDia(foto, delCliente, ultima)) {
+      if (ponerAlDia(foto, delCliente, ultima, vueltasDelCliente)) {
         // **Y se escribe sobre lo que hay ahora, no sobre la foto.** La foto se
         // leyó antes de esperar a Drive, y escribir la pieza entera armada
         // encima de ella deshacía lo que otro guardó en el medio: una revisión
         // enviada, una aprobación, un cambio anotado. Lo leído de Drive es un
         // dato estable y vale como constante adentro de la transición.
         const r = await cambiarPieza<EstadoDePieza>(foto.carpetaId, id, (actual) => {
-          const nueva = ponerAlDia(actual, delCliente, ultima);
+          const nueva = ponerAlDia(actual, delCliente, ultima, vueltasDelCliente);
           return nueva ? { commit: nueva } : { abort: actual };
         });
         final = "pieza" in r ? r.pieza : r.abort;
@@ -188,7 +197,9 @@ function ponerAlDia(
   estado: EstadoDePieza,
   /** Los comentarios del cliente, ya sin los del equipo. */
   delCliente: ComentarioDeDrive[],
-  ultima: number | undefined
+  ultima: number | undefined,
+  /** Las que entran con este cliente: copiar un comentario puede gastar una. */
+  vueltas: number
 ): EstadoDePieza | null {
   // Quien congela lo ya mandado es esta guarda: con la pieza de nuestro lado,
   // o ya enviada, no se escribe nada.
@@ -255,7 +266,7 @@ function ponerAlDia(
       {
         estado: estado.estado,
         ronda: estado.ronda,
-        rondasIncluidas: RONDAS_INCLUIDAS_POR_DEFECTO,
+        rondasIncluidas: vueltas,
         rondasExtra: estado.rondasExtra,
       },
       { tipo: quiereMarcar ? "pedir_cambios" : "descartar_cambios" }

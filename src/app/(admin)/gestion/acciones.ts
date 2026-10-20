@@ -52,6 +52,7 @@ import {
   mostrarDriveA,
   ponerTag,
   ponerTelefono,
+  ponerVueltas,
   renovarLink,
 } from "@/lib/clientes";
 import {
@@ -64,7 +65,6 @@ import {
 import {
   aplicar,
   hayAlgoParaEntregar,
-  RONDAS_INCLUIDAS_POR_DEFECTO,
 } from "@/dominio/pieza";
 import { avisar } from "@/lib/avisar";
 import {
@@ -124,17 +124,8 @@ import {
   guardarPublicaciones,
   type DiaSuelto,
 } from "@/lib/publicaciones";
+import { vueltasQueCorren, vueltasValidas } from "@/dominio/vueltas";
 
-/**
- * Cuántas rondas entran en el presupuesto.
- *
- * **Vive en el dominio y en ningún otro lado.** Estuvo copiado en cinco: acá,
- * dos veces en las acciones del portal, una en lo que el portal le muestra al
- * cliente, y la del dominio. El día que se pueda poner por cliente —que es
- * donde se negocia de verdad— cambiar una y olvidar las otras deja al portal
- * dejando pedir cambios que el servidor rechaza, o al revés.
- */
-const RONDAS_INCLUIDAS = RONDAS_INCLUIDAS_POR_DEFECTO;
 
 export type Resultado = { ok: true } | { ok: false; motivo: string };
 
@@ -322,6 +313,42 @@ export async function ponerTagDeCliente(_previo: unknown, formulario: FormData) 
   }
 
   await ponerTag(clienteId, tag);
+  revalidatePath("/gestion", "layout");
+  return { ok: true as const };
+}
+
+/**
+ * Cuántas vueltas de revisión entran con este cliente.
+ *
+ * **Se negocia, y antes era un número para toda la agencia.** Vacío lo deja en
+ * lo de siempre; cero es un número válido —hay trabajos que se entregan sin
+ * vueltas— y por eso se distingue de vacío.
+ *
+ * No pide contraseña: no abre nada, es un dato del acuerdo. La que sí la pide
+ * es la clave del portal, que es con lo que se entra.
+ */
+export async function ponerVueltasDeCliente(_previo: unknown, formulario: FormData) {
+  if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
+
+  const clienteId = String(formulario.get("clienteId") ?? "");
+  const escrito = String(formulario.get("vueltas") ?? "").trim();
+
+  if (!(await esClienteMioAunqueApagado(clienteId))) {
+    return { ok: false as const, motivo: "Ese cliente no existe." };
+  }
+
+  if (escrito === "") {
+    await ponerVueltas(clienteId, undefined);
+    revalidatePath("/gestion", "layout");
+    return { ok: true as const };
+  }
+
+  const vueltas = Number(escrito);
+  if (!vueltasValidas(vueltas)) {
+    return { ok: false as const, motivo: "Tiene que ser un número de 0 a 10." };
+  }
+
+  await ponerVueltas(clienteId, vueltas);
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
 }
@@ -674,7 +701,7 @@ async function entregarLaCarpeta(
         {
           estado: guardada.estado,
           ronda: guardada.ronda,
-          rondasIncluidas: RONDAS_INCLUIDAS,
+          rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
           rondasExtra: guardada.rondasExtra,
         },
         { tipo: "entregar" }
@@ -937,7 +964,7 @@ export async function reabrirPieza(
         {
           estado: actual.estado,
           ronda: actual.ronda,
-          rondasIncluidas: RONDAS_INCLUIDAS,
+          rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
           rondasExtra: actual.rondasExtra,
         },
         { tipo: "reabrir", por: firma }
@@ -1106,6 +1133,7 @@ export async function habilitarExtraDePieza(
     if (typeof cual === "string") return porQueNo(cual);
 
     const firma = await firmaDeAgencia();
+    const cliente = cual.cliente;
 
     // Sobre el estado que hay ahora, con `cambiar`: habilitar la revisión no
     // puede pisar lo que el cliente hizo mientras tanto.
@@ -1114,7 +1142,7 @@ export async function habilitarExtraDePieza(
         {
           estado: actual.estado,
           ronda: actual.ronda,
-          rondasIncluidas: RONDAS_INCLUIDAS,
+          rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
           rondasExtra: actual.rondasExtra,
         },
         { tipo: "habilitar_extra" }

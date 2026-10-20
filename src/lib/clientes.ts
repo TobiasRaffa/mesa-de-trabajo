@@ -21,6 +21,7 @@ import { randomBytes } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
 import { recordadaPorPedido } from "@/lib/porPedido";
 import { carpetasCompartidas, type CarpetaDrive } from "@/lib/google";
+import { vueltasValidas } from "@/dominio/vueltas";
 
 export type AjustesDeCliente = {
   habilitado: boolean;
@@ -66,6 +67,14 @@ export type AjustesDeCliente = {
    * abiertas antes ya no valen: cambiar la clave echa a quien la conocía.
    */
   tagDesde?: number;
+  /**
+   * Cuántas vueltas de revisión entran en el presupuesto de este cliente.
+   *
+   * `undefined` es «no se acordó nada»: corren las de siempre. Cero es un
+   * número válido y distinto —hay trabajos que se entregan sin vueltas— y por
+   * eso se guarda igual.
+   */
+  vueltasIncluidas?: number;
 };
 
 export type Cliente = AjustesDeCliente & {
@@ -130,6 +139,9 @@ async function leerGuardado(): Promise<Record<string, AjustesDeCliente>> {
       // Sin esto, la fecha del tag se guardaba y nunca llegaba a la puerta:
       // cambiar el tag no echaba a nadie.
       tagDesde: typeof v.tagDesde === "number" ? v.tagDesde : undefined,
+      // Sin validar acá, un número inventado a mano en la base saldría como si
+      // fuera lo acordado. `undefined` es «no se acordó nada».
+      vueltasIncluidas: vueltasValidas(v.vueltasIncluidas) ? v.vueltasIncluidas : undefined,
     };
   }
   return salida;
@@ -216,6 +228,20 @@ export async function ponerTelefono(id: string, telefono: string): Promise<void>
 
 export async function habilitarCliente(id: string, habilitado: boolean): Promise<void> {
   await cambiar(id, { habilitado });
+}
+
+/**
+ * Cuántas vueltas de revisión entran con este cliente.
+ *
+ * `undefined` las deja en lo de siempre. **No se congela en las piezas ya
+ * empezadas a propósito**: si se renegocia, vale para lo que está en curso
+ * (está explicado en `dominio/vueltas.ts`).
+ */
+export async function ponerVueltas(
+  id: string,
+  vueltas: number | undefined
+): Promise<void> {
+  await cambiar(id, { vueltasIncluidas: vueltasValidas(vueltas) ? vueltas : undefined });
 }
 
 /** Le pone o le cambia el tag a un cliente. */

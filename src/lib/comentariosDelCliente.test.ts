@@ -57,9 +57,11 @@ import { conLosComentariosDelCliente as deVerdad } from "@/lib/comentariosDelCli
  * Es el caso de todos los días: lo que se leyó es lo que hay. Las pruebas de
  * carreras siembran la base antes, con otra cosa, y esto no la pisa.
  */
-const conLosComentariosDelCliente: typeof deVerdad = (piezas, estados) => {
+const conLosComentariosDelCliente: typeof deVerdad = (piezas, estados, ...resto) => {
   for (const [id, e] of Object.entries(estados)) if (!base.has(id)) base.set(id, e);
-  return deVerdad(piezas, estados);
+  // Los demás argumentos se pasan tal cual: sin esto, las vueltas del cliente
+  // se perdían acá y la prueba medía siempre las de siempre.
+  return deVerdad(piezas, estados, ...resto);
 };
 
 const comentario = (x: Partial<ComentarioDeDrive> & { id: string }): ComentarioDeDrive => ({
@@ -490,15 +492,38 @@ describe("un pedido copiado de Drive viaja con «Enviar revisión»", () => {
     expect(base.get(ID)?.historia.map((h) => h.que)).toEqual(["cambios_pedidos"]);
   });
 
-  it("sin rondas, se anota el pedido pero la pieza no se mueve", async () => {
+  it("sin vueltas, se anota el pedido pero la pieza no se mueve", async () => {
     // Pasarla a «cambios marcados» ahí sería gastar una vuelta que no hay: el
     // dominio dice que corresponde pedir una revisión adicional.
+    //
+    // **Las vueltas se le pasan**, no salen de una constante: cuántas entran se
+    // negocia por cliente, y este tiene dos.
     conDrive(comentario({ id: "c1" }));
 
-    await conLosComentariosDelCliente(LA_PIEZA, { [ID]: pieza({ ronda: 2 }) });
+    await conLosComentariosDelCliente(
+      LA_PIEZA,
+      { [ID]: pieza({ ronda: 2 }) },
+      undefined,
+      2
+    );
 
     expect(base.get(ID)?.estado).toBe("entregada");
     expect(base.get(ID)?.cambios.map((c) => c.id)).toEqual(["drive:c1"]);
+  });
+
+  it("y con una vuelta más acordada, la misma pieza sí se mueve", async () => {
+    // El mismo caso con el presupuesto de otro cliente: lo que cambia es lo
+    // que se acordó, no la pieza.
+    conDrive(comentario({ id: "c1" }));
+
+    await conLosComentariosDelCliente(
+      LA_PIEZA,
+      { [ID]: pieza({ ronda: 2 }) },
+      undefined,
+      3
+    );
+
+    expect(base.get(ID)?.estado).toBe("cambios_marcados");
   });
 
   it("si lo único marcado se borra en Drive, la pieza vuelve a quedar sin decidir", async () => {

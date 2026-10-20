@@ -8,6 +8,7 @@ vi.mock("@/app/(admin)/gestion/acciones", () => ({
   cambiarCliente: vi.fn(),
   cambiarVerEnDrive: vi.fn(),
   ponerTelefonoDeCliente: vi.fn(),
+  ponerVueltasDeCliente: vi.fn(),
   renovarLinkDeCliente: vi.fn(),
 }));
 

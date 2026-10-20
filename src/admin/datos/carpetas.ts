@@ -31,6 +31,7 @@ import { publicacionesDe, type DiaSuelto } from "@/lib/publicaciones";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import { conSusArchivos } from "@/lib/versiones";
 import { ultimasVisitas } from "@/lib/visitas";
+import { vueltasQueCorren } from "@/dominio/vueltas";
 
 // ---------------------------------------------------------------------------
 
@@ -180,6 +181,9 @@ export async function historiaDeMiCarpeta(
 
 /** El cuerpo de las dos de arriba. Cada una comprueba antes, a su manera. */
 async function historiaYaComprobada(carpetaId: string): Promise<PiezaConHistoria[]> {
+  // De qué cliente es, para saber cuántas vueltas se acordaron con él. Si no
+  // se puede saber, corren las de siempre: es lo mismo que pasaba antes.
+  const deQuien = await clienteDeMiCarpeta(carpetaId).catch(() => null);
   const { agrupadas } = await trabajosDeLaCarpeta(carpetaId);
   const conArchivos = conSusArchivos(carpetaId, agrupadas);
   const identidades = conArchivos.map((p) => p.id);
@@ -192,7 +196,9 @@ async function historiaYaComprobada(carpetaId: string): Promise<PiezaConHistoria
       // encima de la V1 no puede desaparecer porque se subió la V2.
       archivos: pieza.versiones.map((v) => ({ id: v.archivo.id, version: v.numero })),
     })),
-    guardados
+    guardados,
+    undefined,
+    vueltasQueCorren(deQuien?.vueltasIncluidas)
   );
 
   return agrupadas.map((pieza, i) => ({
