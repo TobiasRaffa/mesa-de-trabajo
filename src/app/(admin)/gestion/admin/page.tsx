@@ -148,9 +148,14 @@ export default async function Admin() {
           </div>
         )}
 
+        {/* **Dice también lo del código de alta.** Decía solo «los avisos no
+            están prendidos», y desde que el código de alta se manda por correo
+            esto es lo que hace que dar de alta a alguien termine en un código
+            a la vista para pasar a mano, en vez de en un correo. */}
         {!hayCorreo && (
           <p className="mt-4 border-l-4 border-espera-borde bg-espera-tenue px-5 py-4 text-normal font-semibold text-espera">
-            Los avisos por correo todavía no están prendidos.
+            El correo todavía no está prendido: no salen los avisos, y el código
+            de alta de quien todavía no entró hay que pasárselo a mano.
           </p>
         )}
 

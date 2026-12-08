@@ -57,6 +57,9 @@ export default async function TableroPagina() {
       <TableroPorCliente
         carpetas={tablero.carpetas}
         equipo={await equipo}
+        // **Solo el identificador.** `quienSoy()` trae la ficha entera —correo,
+        // rol, a qué clientes llega— y esto es un componente del navegador.
+        yo={(await yo)?.id ?? null}
         campana={
           /* La campana despliega las notificaciones acá mismo y dice cuántas
              hay sin leer. **No frena el tablero**: llega cuando llega, y

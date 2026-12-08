@@ -31,10 +31,10 @@ import { Plegable } from "@/admin/Plegable";
 import { MensajesSinLeer } from "@/admin/MensajesSinLeer";
 import { ResumenDeTrabajo } from "@/admin/ResumenDeTrabajo";
 import {
+  alAbrir,
   FiltrosDelTablero,
   filtrar,
   hayFiltros,
-  SIN_FILTROS,
   type Filtros,
 } from "@/admin/FiltrosDelTablero";
 import type {
@@ -143,12 +143,21 @@ export function TableroPorCliente({
   carpetas,
   equipo,
   campana,
+  yo,
 }: {
   carpetas: CarpetaEnElTablero[];
   /** Para poder cambiar quién lleva un trabajo sin salir del tablero. */
   equipo: DelEquipo[];
   /** La campana de notificaciones, que la arma el servidor. */
   campana: React.ReactNode;
+  /**
+   * El identificador de quien mira, para abrir en «lo mío». `null` si no se
+   * supo —no debería pasar en una pantalla de gestión—, y ahí abre con todo.
+   *
+   * **Solo el identificador.** La ficha entera de una persona no cruza al
+   * navegador; hay un guardián en `cimientos.test.ts` que lo verifica.
+   */
+  yo: string | null;
 }) {
   // Cuál se está mirando en grande. Vive acá arriba y no en cada ficha: la
   // ventana tapa la pantalla entera, así que solo puede haber una.
@@ -166,7 +175,10 @@ export function TableroPorCliente({
   const enLaDireccion = useSearchParams();
   const abierto = enLaDireccion.get("trabajo");
   const piezaAbierta = enLaDireccion.get("pieza") ?? undefined;
-  const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS);
+  // **Abre en «lo mío», si hay algo mío.** Se calcula una sola vez, al
+  // montar: recalcularlo en cada dibujo volvería a poner el filtro encima del
+  // que la persona acaba de cambiar.
+  const [filtros, setFiltros] = useState<Filtros>(() => alAbrir(carpetas, yo));
 
   const aLaVista = filtrar(carpetas, filtros);
 
@@ -272,6 +284,7 @@ export function TableroPorCliente({
         filtros={filtros}
         onCambiar={setFiltros}
         cuantos={aLaVista.length}
+        yo={yo}
       />
 
       {hayFiltros(filtros) && aLaVista.length === 0 ? (

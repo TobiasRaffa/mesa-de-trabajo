@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filtrar, SIN_FILTROS } from "@/admin/FiltrosDelTablero";
+import { alAbrir, filtrar, SIN_FILTROS } from "@/admin/FiltrosDelTablero";
 import type { CarpetaEnElTablero, PiezaEnElTablero } from "@/admin/datos/tablero";
 
 const pieza = (id: string, cambios: Partial<PiezaEnElTablero> = {}): PiezaEnElTablero => ({
@@ -47,11 +47,18 @@ const carpeta = (cambios: Partial<CarpetaEnElTablero>): CarpetaEnElTablero => ({
 // «Banners» la lleva Ana. Adentro: «Sept», mía, con una pieza en curso hace
 // dos días; y «Oct», de Ana, con cinco piezas sin entregar hace nueve días y
 // otra vencida esperando al cliente. Banners tiene además una pieza propia.
+//
+// **El filtro va por identificador, no por nombre.** `asignadaA` es el nombre
+// que se dibuja; `responsableQueCorre` es con qué se compara. Están distintos a
+// propósito: si el filtro volviera a mirar el nombre, estas pruebas no pasan.
+const YO = "p-yo";
+const ANA = "p-ana";
 const vencio = new Date("2026-01-01T00:00:00Z");
 const sept = carpeta({
   carpetaId: "sept",
   carpeta: "Sept",
   asignadaA: "Yo",
+  responsableQueCorre: YO,
   piezas: 1,
   enJuego: 1,
   enAgencia: 1,
@@ -64,6 +71,7 @@ const oct = carpeta({
   carpetaId: "oct",
   carpeta: "Oct",
   asignadaA: "Ana",
+  responsableQueCorre: ANA,
   piezas: 6,
   enJuego: 6,
   enAgencia: 5,
@@ -82,6 +90,7 @@ const banners = carpeta({
   carpetaId: "banners",
   carpeta: "Banners",
   asignadaA: "Ana",
+  responsableQueCorre: ANA,
   // Una propia en curso más lo de las dos hijas.
   piezas: 8,
   enJuego: 8,
@@ -101,7 +110,7 @@ describe("el filtro «quién lo lleva» y los números de la carpeta madre", () 
   // La madre se conserva para no cortar el camino hasta «Sept», pero seguía
   // diciendo «5 sin entregar» y ubicándose en esa columna: el trabajo de Ana,
   // sumado en la pantalla de quien pidió ver solo lo suyo.
-  const [madre] = filtrar([banners], { ...SIN_FILTROS, quien: "Yo" });
+  const [madre] = filtrar([banners], { ...SIN_FILTROS, quien: YO });
 
   it("quedan solo las hijas que pasan", () => {
     expect(madre.hijas.map((h) => h.carpeta)).toEqual(["Sept"]);
@@ -130,7 +139,7 @@ describe("el filtro «quién lo lleva» y los números de la carpeta madre", () 
 
 describe("una madre que pasa y pierde una hija", () => {
   it("suma lo propio y lo de las hijas que quedaron", () => {
-    const [madre] = filtrar([banners], { ...SIN_FILTROS, quien: "Ana" });
+    const [madre] = filtrar([banners], { ...SIN_FILTROS, quien: ANA });
 
     expect(madre.hijas.map((h) => h.carpeta)).toEqual(["Oct"]);
     // Lo propio: una en curso. Lo de Oct: cinco sin entregar, una esperando.
@@ -145,5 +154,32 @@ describe("una madre que pasa y pierde una hija", () => {
 describe("sin filtros", () => {
   it("devuelve las carpetas tal cual", () => {
     expect(filtrar([banners], SIN_FILTROS)[0]).toBe(banners);
+  });
+});
+
+// **El tablero lo miran varias personas todos los días**, y abría con el
+// trabajo de la agencia entera: lo primero que hacía cualquiera era buscarse
+// en el desplegable.
+describe("con qué filtros abre el tablero", () => {
+  it("abre en lo mío", () => {
+    expect(alAbrir([banners], YO)).toEqual({ ...SIN_FILTROS, quien: YO });
+  });
+
+  it("si no hay nada mío, abre con todo", () => {
+    // Si no, quien no lleva ningún trabajo —entró recién, o mira el tablero
+    // para ver cómo viene todo— abre un tablero vacío, que se lee como «no hay
+    // trabajo» y no como «no hay trabajo tuyo».
+    expect(alAbrir([banners], "p-nadie")).toEqual(SIN_FILTROS);
+  });
+
+  it("sin saber quién mira, abre con todo", () => {
+    expect(alAbrir([banners], null)).toEqual(SIN_FILTROS);
+  });
+
+  it("cuenta también el trabajo que está dos escalones abajo", () => {
+    // «Sept» es mía pero cuelga de «Banners», que lleva Ana. Mirando solo el
+    // primer nivel, el tablero abriría con todo sobre alguien que sí tiene
+    // trabajo asignado.
+    expect(alAbrir([banners], YO).quien).toBe(YO);
   });
 });

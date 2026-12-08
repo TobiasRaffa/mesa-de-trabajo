@@ -18,7 +18,15 @@ import { useState } from "react";
 import type { CarpetaEnElTablero } from "@/admin/datos/tablero";
 
 export type Filtros = {
-  /** El nombre de quien lo lleva, o `null` para todos. */
+  /**
+   * El **identificador** de quien lo lleva, o `null` para todos.
+   *
+   * **Era el nombre, y eso se rompía de dos maneras.** Dos personas con el
+   * mismo nombre de pila compartían filtro —en una agencia chica es raro, pero
+   * «Nari» y «Nari B.» no lo son—, y quien se corregía el nombre se quedaba sin
+   * su propio filtro puesto hasta recargar. El identificador ya venía en los
+   * datos del tablero (`responsableQueCorre`): no hubo que pedir nada nuevo.
+   */
   quien: string | null;
   /** `null` es «no importa». */
   visible: boolean | null;
@@ -36,9 +44,28 @@ export const SIN_FILTROS: Filtros = {
 export const hayFiltros = (f: Filtros) =>
   f.quien !== null || f.visible !== null || f.soloVencidos || f.soloSinLeer;
 
+/**
+ * Con qué filtros abre el tablero.
+ *
+ * **Abre en «lo mío».** El tablero lo miran todos los días varias personas, y
+ * abría con el trabajo de la agencia entera: la primera cosa que hacía
+ * cualquiera era buscarse en el desplegable. Ahora arranca por lo propio, y
+ * «Todo el equipo» está en el mismo desplegable, a un toque.
+ *
+ * **Salvo que no haya nada propio.** Quien no lleva ningún trabajo —alguien
+ * que entró recién, o quien mira el tablero para ver cómo viene todo— abriría
+ * un tablero vacío, que se lee como «no hay trabajo» y no como «no hay trabajo
+ * tuyo». Ahí abre con todo.
+ */
+export function alAbrir(carpetas: CarpetaEnElTablero[], yo: string | null): Filtros {
+  if (!yo) return SIN_FILTROS;
+  const conFiltro = { ...SIN_FILTROS, quien: yo };
+  return filtrar(carpetas, conFiltro).length > 0 ? conFiltro : SIN_FILTROS;
+}
+
 /** Si esta carpeta, ella sola, pasa los filtros. */
 function pasa(c: CarpetaEnElTablero, f: Filtros): boolean {
-  if (f.quien !== null && c.asignadaA !== f.quien) return false;
+  if (f.quien !== null && c.responsableQueCorre !== f.quien) return false;
   if (f.visible !== null && c.visible !== f.visible) return false;
   if (f.soloVencidos && !c.vencida) return false;
   if (f.soloSinLeer && c.sinLeer === 0) return false;
@@ -170,6 +197,7 @@ export function FiltrosDelTablero({
   filtros,
   onCambiar,
   cuantos,
+  yo,
 }: {
   /** Todos, sin filtrar: de acá salen los nombres que se ofrecen. */
   carpetas: CarpetaEnElTablero[];
@@ -177,6 +205,8 @@ export function FiltrosDelTablero({
   onCambiar: (f: Filtros) => void;
   /** Cuántos trabajos quedaron, para decirlo sin que haya que contar. */
   cuantos: number;
+  /** Quién está mirando, para poder decirle «lo mío» y no su nombre. */
+  yo: string | null;
 }) {
   // Solo los que de verdad llevan algo: ofrecer a todo el equipo incluiría
   // nombres que nunca van a devolver nada.
@@ -184,13 +214,21 @@ export function FiltrosDelTablero({
   // subcarpetas no aparecía en la lista: su nombre no se podía elegir aunque
   // tuviera trabajo asignado.
   const todas = todasLasDelArbol(carpetas);
+  // Identificador y nombre juntos: el filtro va por identificador y el
+  // desplegable tiene que mostrar el nombre.
   const quienes = [
-    ...new Set(
+    ...new Map(
       todas
-        .map((c) => c.asignadaA)
-        .filter((q): q is string => q !== null)
+        .filter((c) => c.responsableQueCorre !== null)
+        .map((c) => [c.responsableQueCorre as string, c.asignadaA ?? "sin nombre"] as const)
     ),
-  ].sort((a, b) => a.localeCompare(b, "es"));
+  ].sort(([, a], [, b]) => a.localeCompare(b, "es"));
+
+  // **«Lo mío» primero, y con ese nombre.** Buscarse en una lista alfabética
+  // de nombres propios es el paso que más se hace y el que menos hace falta.
+  const mio = yo !== null && quienes.some(([id]) => id === yo) ? yo : null;
+  const ordenados = mio ? [mio, ...quienes.filter(([id]) => id !== mio).map(([id]) => id)] : quienes.map(([id]) => id);
+  const nombreDe = new Map(quienes);
 
   const puesto = hayFiltros(filtros);
   // Plegados en el celular; arrancan abiertos si ya hay un filtro puesto.
@@ -239,9 +277,9 @@ export function FiltrosDelTablero({
             className={DESPLEGABLE}
           >
             <option value="">Todo el equipo</option>
-            {quienes.map((q) => (
-              <option key={q} value={q}>
-                {q}
+            {ordenados.map((id) => (
+              <option key={id} value={id}>
+                {id === mio ? "Lo mío" : nombreDe.get(id)}
               </option>
             ))}
           </select>
