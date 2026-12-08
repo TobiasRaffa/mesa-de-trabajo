@@ -206,7 +206,7 @@ describe("nada se aprueba solo", () => {
       { tipo: "pedir_revision_extra" },
       { tipo: "habilitar_extra" },
       { tipo: "cerrar_revision" },
-      { tipo: "reabrir", por: "Vale" },
+      { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" },
       { tipo: "cancelar" },
     ];
 
@@ -304,7 +304,7 @@ describe("lo aprobado queda cerrado con llave", () => {
 
   it("una administradora puede reabrirla, y vuelve a manos del cliente", () => {
     // El cliente tiene que aprobarla de nuevo, por eso se le avisa.
-    const p = recorrer(aprobada(), { tipo: "reabrir", por: "Vale" });
+    const p = recorrer(aprobada(), { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" });
     expect(p.estado).toBe("entregada");
     expect(deQuienEsLaPelota(p)).toBe("cliente");
   });
@@ -313,12 +313,12 @@ describe("lo aprobado queda cerrado con llave", () => {
     // Reabrir es una decisión de la agencia; no puede gastarle al cliente una
     // ronda de las que tenía.
     const antes = aprobada();
-    const despues = recorrer(antes, { tipo: "reabrir", por: "Vale" });
+    const despues = recorrer(antes, { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" });
     expect(despues.ronda).toBe(antes.ronda);
   });
 
   it("no se puede reabrir algo que no está aprobado", () => {
-    expect(aplicar(enRevision(), { tipo: "reabrir", por: "Vale" }).ok).toBe(false);
+    expect(aplicar(enRevision(), { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" }).ok).toBe(false);
   });
 });
 
@@ -344,7 +344,7 @@ describe("cancelar", () => {
       { tipo: "pedir_revision_extra" },
       { tipo: "habilitar_extra" },
       { tipo: "cerrar_revision" },
-      { tipo: "reabrir", por: "Vale" },
+      { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" },
       { tipo: "cancelar" },
     ];
     for (const evento of todos) {

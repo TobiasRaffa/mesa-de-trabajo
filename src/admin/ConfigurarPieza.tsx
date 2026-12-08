@@ -20,7 +20,6 @@
 // trabajo, y dejarla ahí obligaba a exportar media ficha para poder abrirla
 // desde otro lado.
 
-import { useState } from "react";
 import { EN_PALABRAS } from "@/dominio/historia";
 import { Plegable } from "@/admin/Plegable";
 import { Visibilidad } from "@/admin/Visibilidad";
@@ -31,12 +30,11 @@ import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import type { NodoArchivo } from "@/admin/datos/arbol";
 import type { DelEquipo } from "@/lib/equipo";
 import { useTrampaDeFoco } from "@/ui/useTrampaDeFoco";
-import { Boton } from "@/ui/Boton";
 import { Estado } from "@/ui/Estado";
-import { reabrirPieza } from "@/app/(admin)/gestion/acciones";
 import { EncabezadoDeVentana } from "@/ui/EncabezadoDeVentana";
 import { Fondo } from "@/ui/Fondo";
 import { enPalabrasLaFecha } from "@/dominio/tiempo";
+import { Reabrir } from "@/admin/Reabrir";
 
 export function ConfigurarPieza({
   pieza,
@@ -80,7 +78,7 @@ export function ConfigurarPieza({
           {/* Dos columnas: a la izquierda lo que se cambia, a la derecha en qué
               anda. La de la derecha es angosta y no empuja nada: el estado y
               reabrir van uno debajo del otro, a la altura de los controles. */}
-          <div className="grid gap-x-8 gap-y-6 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid gap-x-8 gap-y-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
             <div className="flex flex-col gap-6">
               <Visibilidad
                 ids={archivo.archivos}
@@ -197,49 +195,3 @@ export function ConfigurarPieza({
  * algo al cliente sin que él haya hecho nada, y por eso el botón lo dice al
  * pasarle por encima.
  */
-function Reabrir({
-  carpetaId,
-  piezaId,
-  onHecho,
-}: {
-  carpetaId: string;
-  piezaId: string;
-  onHecho: () => void;
-}) {
-  const [yendo, setYendo] = useState(false);
-  const [dicho, setDicho] = useState<string | null>(null);
-
-  return (
-    <>
-      <Boton
-        variante="contorno"
-        tamano="chico"
-        disabled={yendo}
-        title="Se la devuelve al cliente para que la mire de nuevo, y saca el archivo de «Entregas finales»."
-        onClick={async () => {
-          setYendo(true);
-          // **Con `try`/`finally`, y no es ceremonia.** Sin él, una acción que
-          // rechaza —la red se cayó, el servidor contestó mal— dejaba `yendo`
-          // en verdadero para siempre: el botón quedaba apagado mostrando «…»
-          // hasta recargar la página, y sin decir qué pasó.
-          try {
-            const r = await reabrirPieza(carpetaId, piezaId);
-            setDicho(r.motivo);
-            if (r.ok) onHecho();
-          } catch {
-            setDicho("No se pudo. Probá de nuevo.");
-          } finally {
-            setYendo(false);
-          }
-        }}
-      >
-        {yendo ? "…" : "Reabrir"}
-      </Boton>
-      {dicho && (
-        <p aria-live="polite" className="max-w-56 text-menudo font-semibold text-tinta-suave">
-          {dicho}
-        </p>
-      )}
-    </>
-  );
-}

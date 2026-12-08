@@ -21,6 +21,7 @@
 // roles y las claves de los clientes preguntan con `puedoVer("admin")`, y hay
 // un guardián en `cimientos.test.ts` que verifica que ninguna se olvide.
 
+import { LARGO_MAXIMO_DEL_TAG, LARGO_MINIMO_DEL_TAG, tagValido } from "@/dominio/claves";
 import { revalidatePath } from "next/cache";
 import {
   cambiarAjustesDe,
@@ -34,9 +35,11 @@ import { olvidarCarpetas } from "@/lib/carpetas";
 // hace que una acción no pueda tocar la carpeta de un cliente que quien la
 // llama no lleva. Hay un guardián que lo verifica.
 import {
-  clienteDeMiCarpeta,
+  clienteDeMiCarpetaDeTrabajo,
   clienteDeMiCarpetaOFalla,
+  esCarpetaDeTrabajoMia,
   esCarpetaMia,
+  esDeFacturasDe,
   esClienteMioAunqueApagado,
   esDeMisClientes,
   miCliente,
@@ -75,6 +78,7 @@ import {
 import {
   anotar,
   cambiarPieza,
+  destrabarExtras,
   estadoDe,
   estadosDe,
   type EstadoDePieza,
@@ -118,7 +122,7 @@ import {
   seccionesDePersona,
   sumarAlEquipo,
 } from "@/lib/equipo";
-import { ponerResponsable } from "@/lib/responsables";
+import { ponerResponsable, soltarResponsabilidadesDe } from "@/lib/responsables";
 import {
   esDiaValido,
   guardarPublicaciones,
@@ -128,6 +132,9 @@ import { vueltasQueCorren, vueltasValidas } from "@/dominio/vueltas";
 
 
 export type Resultado = { ok: true } | { ok: false; motivo: string };
+
+/** Lo que entra en un motivo escrito a mano. Una frase, no un informe. */
+const LARGO_DE_UN_MOTIVO = 200;
 
 /**
  * Lo que contesta una acción de Admin a quien no entra a Admin.
@@ -308,8 +315,14 @@ export async function ponerTagDeCliente(_previo: unknown, formulario: FormData) 
   // que escribe una persona, y con el freno de ocho intentos cada diez minutos
   // por link, un diccionario de palabras cortas se agota en semanas. Seis, con
   // el tope por conexión del otro lado, lo vuelve impracticable.
-  if (tag.length < 6) {
-    return { ok: false as const, motivo: "Poné al menos seis letras." };
+  if (!tagValido(tag)) {
+    return {
+      ok: false as const,
+      motivo:
+        tag.length > LARGO_MAXIMO_DEL_TAG
+          ? `Puede tener hasta ${LARGO_MAXIMO_DEL_TAG} caracteres.`
+          : `Poné al menos ${LARGO_MINIMO_DEL_TAG} letras.`,
+    };
   }
 
   await ponerTag(clienteId, tag);
@@ -339,6 +352,7 @@ export async function ponerVueltasDeCliente(_previo: unknown, formulario: FormDa
 
   if (escrito === "") {
     await ponerVueltas(clienteId, undefined);
+    await destrabarLasDe(clienteId, undefined);
     revalidatePath("/gestion", "layout");
     return { ok: true as const };
   }
@@ -349,8 +363,21 @@ export async function ponerVueltasDeCliente(_previo: unknown, formulario: FormDa
   }
 
   await ponerVueltas(clienteId, vueltas);
+  await destrabarLasDe(clienteId, vueltas);
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
+}
+
+/**
+ * Con las vueltas ampliadas, lo que esperaba una revisión adicional y ya tiene
+ * una incluida deja de esperar (ver `destrabarExtras`).
+ */
+async function destrabarLasDe(clienteId: string, vueltas: number | undefined): Promise<void> {
+  await destrabarExtras(
+    async (carpetaId) => (await clienteDeMiCarpetaDeTrabajo(carpetaId))?.id === clienteId,
+    vueltasQueCorren(vueltas),
+    await firmaDeAgencia()
+  );
 }
 
 /**
@@ -410,7 +437,7 @@ export async function pedirLinkDeCarpeta(carpetaId: string): Promise<
   // hondas: la puerta del link (`entradaDe`/`puertaDe` en `lib/acceso`) busca
   // la carpeta entre las hijas directas del cliente, así que un link de una
   // subcarpeta más honda —o de la raíz— quedaría muerto apenas se lo manden.
-  if (!(await misCarpetas()).has(carpetaId)) {
+  if (!(await misCarpetas()).has(carpetaId) || !(await esCarpetaDeTrabajoMia(carpetaId))) {
     return { ok: false, motivo: "Esa carpeta no está adentro de la de un cliente." };
   }
   try {
@@ -450,7 +477,7 @@ export async function guardarCalendario(
   cambios: CambioDeFecha[]
 ): Promise<Resultado> {
   if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
-  if (!(await esCarpetaMia(carpetaId))) {
+  if (!(await esCarpetaDeTrabajoMia(carpetaId))) {
     return { ok: false, motivo: "Esa carpeta no está adentro de la carpeta de un cliente." };
   }
 
@@ -625,7 +652,7 @@ async function entregarLaCarpeta(
 > {
   // **De qué cliente es, una sola vez.** Se preguntaba al entrar —«¿es mía?»—
   // y otra vez al final para avisar, que es la misma pregunta.
-  const cliente = await clienteDeMiCarpeta(carpetaId);
+  const cliente = await clienteDeMiCarpetaDeTrabajo(carpetaId);
   if (!cliente) {
     return { ok: false, motivo: "Esa carpeta no existe." };
   }
@@ -647,6 +674,36 @@ async function entregarLaCarpeta(
   const archivoDe = new Map(
     conArchivos.map((p, i) => [p.id, agrupadas[i].versiones.at(-1)?.archivo.id])
   );
+
+  // **Primero se mira si hay algo para entregar, y recién después se guarda el
+  // plazo.** Guardar el plazo de una carpeta borra los propios de lo que tiene
+  // adentro; hacerlo antes de saber si había algo para entregar dejaba esos
+  // plazos borrados y contestaba «no hay nada sin entregar». La comprobación de
+  // verdad sigue adentro de cada transición; esto solo evita el efecto inútil.
+  const entregable = (id: string) => {
+    const e = estados[id];
+    if (!e) return false;
+    if (!soloEsta && !hayAlgoParaEntregar(e.estado, versionDe.get(id) ?? 0, e.versionEntregada)) {
+      return false;
+    }
+    return aplicar(
+      {
+        estado: e.estado,
+        ronda: e.ronda,
+        rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
+        rondasExtra: e.rondasExtra,
+      },
+      { tipo: "entregar" }
+    ).ok;
+  };
+  if (!Object.keys(estados).some((id) => (!soloEsta || id === soloEsta) && entregable(id))) {
+    return {
+      ok: false,
+      motivo: soloEsta
+        ? "Esa pieza no está para entregar."
+        : "No hay nada sin entregar en esta carpeta.",
+    };
+  }
 
   // El plazo se guarda **antes** de entregar: el vencimiento se calcula desde
   // la fecha de entrega con los días que corren, y si se guardara después la
@@ -840,6 +897,9 @@ async function laPieza(carpetaId: string, piezaId: string): Promise<LaPieza | Si
   try {
     cliente = await clienteDeMiCarpetaOFalla(carpetaId);
     if (!cliente) return "no_existe";
+    // Lo que cuelga de «Facturas» no son piezas: no se reabren, no se pasan a
+    // finales ni se les habilita nada (ver `clienteDeMiCarpetaDeTrabajo`).
+    if (await esDeFacturasDe(carpetaId, cliente)) return "no_existe";
     agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
   } catch {
     return "drive_no_contesta";
@@ -880,7 +940,8 @@ const porQueNo = (r: SinPieza): ResultadoDePieza => ({
 });
 
 type ResultadoDePieza =
-  | { ok: true; motivo: string }
+  /** `aviso`: salió, pero hay algo que la persona tiene que leer y hacer. */
+  | { ok: true; motivo: string; aviso?: true }
   | { ok: false; motivo: string };
 
 /**
@@ -911,9 +972,26 @@ const CAMBIO_MIENTRAS_TANTO = "La pieza cambió mientras tanto.";
  */
 export async function reabrirPieza(
   carpetaId: string,
-  piezaId: string
+  piezaId: string,
+  /**
+   * Por qué se reabre, escrito por quien la reabre.
+   *
+   * **Se pide, no se asume.** Una pieza aprobada que vuelve a estar en juego
+   * es la cosa más confusa que le puede pasar a un cliente, y el único que
+   * sabe por qué es quien apretó el botón. Queda en la historia, que es donde
+   * se va a leer en tres semanas.
+   */
+  motivo: string
 ): Promise<ResultadoDePieza> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
+
+  // Lo que llega de afuera puede no ser texto: una pestaña con el código de
+  // antes manda la acción sin motivo, y `.trim()` sobre eso era un error 500.
+  const porQue = String(motivo ?? "").trim().slice(0, LARGO_DE_UN_MOTIVO);
+  if (porQue.length < 3) {
+    return { ok: false, motivo: "Escribí por qué la reabrís." };
+  }
+
   return enUnPedido(async () => {
     const cual = await laPieza(carpetaId, piezaId);
     if (typeof cual === "string") return porQueNo(cual);
@@ -967,7 +1045,7 @@ export async function reabrirPieza(
           rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
           rondasExtra: actual.rondasExtra,
         },
-        { tipo: "reabrir", por: firma }
+        { tipo: "reabrir", por: firma, motivo: porQue }
       );
       if (!r.ok) return { abort: r.motivo };
       let devuelta = actual;
@@ -990,7 +1068,8 @@ export async function reabrirPieza(
             entregadaEl: new Date().toISOString(),
           },
           "reabierta_por_agencia",
-          firma
+          firma,
+          porQue
         ),
       };
     });
@@ -1023,6 +1102,7 @@ export async function reabrirPieza(
         motivo:
           `La pieza volvió a manos del cliente, pero el archivo no se movió: ${noVolvio} ` +
           "Fijate en Drive que esté en su carpeta.",
+        aviso: true,
       };
     }
     return { ok: true, motivo: "La pieza volvió a manos del cliente." };
@@ -1510,9 +1590,14 @@ export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {
   // Y con ella su contraseña: dejarla sería dejar abierta una puerta a nombre
   // de alguien que ya no está. El código se borra con la ficha, en
   // `sacarDelEquipo`; los links van después y no frenan lo demás.
-  await sacarClave(id);
-  await sacarDelEquipo(id);
+  // **Sacarla del equipo va último.** Son varias escrituras, y si alguna falla
+  // a mitad de camino, la persona tiene que seguir en la lista para poder
+  // volver a intentarlo; antes, si fallaba lo de después, quedaban links de
+  // restablecer y asignaciones apuntando a alguien que ya no figuraba.
   await anularLinksSinFrenar(id);
+  await sacarClave(id);
+  await soltarResponsabilidadesDe(id);
+  await sacarDelEquipo(id);
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
 }
@@ -1632,7 +1717,7 @@ export async function unirConLaOtra(
 ): Promise<Resultado> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
   return enUnPedido(async () => {
-    if (!(await esCarpetaMia(carpetaId))) {
+    if (!(await esCarpetaDeTrabajoMia(carpetaId))) {
       return { ok: false, motivo: "Esa carpeta no es de un cliente." };
     }
 
@@ -1716,7 +1801,7 @@ export async function asignarVueltaDeCarpeta(
 ): Promise<Resultado> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
   return enUnPedido(async () => {
-    if (!(await esCarpetaMia(carpetaId))) {
+    if (!(await esCarpetaDeTrabajoMia(carpetaId))) {
       return { ok: false, motivo: "Esa carpeta no es de un cliente." };
     }
 
@@ -1853,7 +1938,19 @@ export async function cambiarVisibilidad(
   visible: boolean
 ): Promise<{ ok: boolean; motivo?: string }> {
   if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
-  if (ids.length === 0) return { ok: false, motivo: "No me dijiste qué." };
+  // **Con tope y con tipo.** Cada identificador cuesta viajes a Drive para
+  // comprobar de quién es: una lista armada a mano con miles de elementos
+  // gastaba la cuota de Google de toda la agencia. Una pieza son sus vueltas;
+  // cien alcanzan de sobra.
+  if (
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > 100 ||
+    !ids.every((id) => typeof id === "string" && id.length > 0 && id.length < 200)
+  ) {
+    return { ok: false, motivo: "No me dijiste qué." };
+  }
+  visible = visible === true;
 
   for (const id of ids) {
     // Vale tanto para una carpeta como para un archivo, así que se acepta

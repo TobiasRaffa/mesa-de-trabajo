@@ -13,12 +13,14 @@ import { Entregar } from "@/admin/Entregar";
 import { Visibilidad } from "@/admin/Visibilidad";
 import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
-import { habilitarExtraDePieza, reabrirPieza } from "@/app/(admin)/gestion/acciones";
+import { habilitarExtraDePieza } from "@/app/(admin)/gestion/acciones";
+import { hayAlgoParaEntregar } from "@/dominio/pieza";
 import type { NodoArchivo } from "@/admin/datos/arbol";
 import type { DelEquipo } from "@/lib/equipo";
 
 import { TITULO } from "@/admin/estilos";
 import { Boton } from "@/ui/Boton";
+import { Reabrir } from "@/admin/Reabrir";
 
 export function ConfiguracionDeArchivo({
   archivo,
@@ -49,7 +51,11 @@ export function ConfiguracionDeArchivo({
         entregó por otro lado—, es una decisión, no un descuido. Se avisa y se
         deja pasar.
       */}
-      {archivo.estado === "en_curso" && archivo.version <= archivo.ronda && (
+      {/* Contra la vuelta entregada y no contra la ronda: el equipo puede
+          iterar V1…V4 por dentro y entregar la V4 en la ronda 0, y con la
+          ronda el aviso no salía y se le reenviaba lo mismo. */}
+      {archivo.estado === "en_curso" &&
+        !hayAlgoParaEntregar(archivo.estado, archivo.version, archivo.versionEntregada) && (
         <p className="border-l-4 border-espera-borde bg-espera-tenue px-3 py-2 text-menudo text-espera">
           Sin vuelta nueva en Drive.
         </p>
@@ -171,21 +177,13 @@ function AccionesDeAgencia({
             tamano="chico"
             className="mt-2"
           >
-            {yendo ? "…" : "Habilitar una revisión más"}
+            {yendo ? "…" : "Otorgar revisión extra"}
           </Boton>
         </>
       ) : (
-        <>
-          <Boton
-            variante="contorno"
-            disabled={yendo}
-            onClick={() => hacer(() => reabrirPieza(carpetaId, archivo.id))}
-            tamano="chico"
-            className="mt-2"
-          >
-            {yendo ? "…" : "Reabrir"}
-          </Boton>
-        </>
+        <div className="mt-2">
+          <Reabrir carpetaId={carpetaId} piezaId={archivo.id} onHecho={alGuardar} />
+        </div>
       )}
 
       {dicho && (

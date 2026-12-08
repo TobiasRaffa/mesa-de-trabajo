@@ -65,10 +65,28 @@ export type Evento =
   | { tipo: "pedir_revision_extra" }
   /** Una administradora habilita esa revisión. Suma una ronda. */
   | { tipo: "habilitar_extra" }
+  /**
+   * Se ampliaron las vueltas incluidas y la pieza, que esperaba una revisión
+   * adicional, vuelve a tener una incluida: deja de esperar a la agencia.
+   */
+  | { tipo: "vueltas_ampliadas" }
   /** El cliente cierra la ronda. Recién acá la devolución llega a la agencia. */
   | { tipo: "cerrar_revision" }
   /** Una administradora reabre algo aprobado. Se le avisa al cliente. */
-  | { tipo: "reabrir"; por: string }
+  | {
+      tipo: "reabrir";
+      por: string;
+      /**
+       * Por qué se reabre.
+       *
+       * **Es lo único que explica una pieza que estaba cerrada y volvió.** Sin
+       * esto, el cliente aprobaba, la pieza aparecía otra vez esperándolo y en
+       * la historia decía «Reabrió la pieza» y nada más: ni él ni la agencia
+       * podían reconstruir si fue un pedido suyo, un error de archivo o una
+       * decisión interna.
+       */
+      motivo: string;
+    }
   /** El proyecto se cayó. */
   | { tipo: "cancelar" };
 
@@ -404,8 +422,18 @@ export function aplicar(pieza: Pieza, evento: Evento): Resultado {
       if (pieza.estado !== "extra_pedida") {
         return no("No hay ninguna revisión adicional pendiente de habilitar.");
       }
+      // Si mientras tanto se ampliaron las vueltas, ya tiene una incluida: se
+      // destraba sin sumarle una adicional que no hacía falta (y que después
+      // se contaría como extra en las cuentas del cliente).
+      if (quedanRondas(pieza)) return si({ ...pieza, estado: "en_revision" });
       // Vuelve a revisión con una ronda más disponible. El cliente recibe aviso.
       return si({ ...pieza, estado: "en_revision", rondasExtra: pieza.rondasExtra + 1 });
+
+    case "vueltas_ampliadas":
+      if (pieza.estado !== "extra_pedida" || !quedanRondas(pieza)) {
+        return no("La pieza no está esperando una revisión adicional que ya le corresponda.");
+      }
+      return si({ ...pieza, estado: "en_revision" });
 
     case "cerrar_revision":
       // Regla 2: recién acá la devolución llega a la agencia.

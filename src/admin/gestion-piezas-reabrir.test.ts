@@ -20,6 +20,10 @@ vi.mock("@/lib/sesion", () => ({
   contrasenaDeQuienEsta: vi.fn(async () => true),
 }));
 vi.mock("@/admin/datos/clientes", () => ({
+  // Las carpetas de estas pruebas son de trabajo: ninguna cuelga de «Facturas».
+  clienteDeMiCarpetaDeTrabajo: vi.fn(async () => ({ id: "cliente" })),
+  esCarpetaDeTrabajoMia: vi.fn(async () => true),
+  esDeFacturasDe: vi.fn(async () => false),
   esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),
@@ -79,7 +83,7 @@ describe("reabrir una pieza aprobada", () => {
     };
     const antes = new Date().toISOString();
 
-    const r = await reabrirPieza(CARPETA, PIEZA);
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
 
     expect(r.ok).toBe(true);
     const guardada = piezas[PIEZA] as { estado: string; entregadaEl?: string; versionEntregada?: number };
@@ -118,7 +122,7 @@ describe("reabrir una pieza que estaba en «Entregas finales»", () => {
     piezas[PIEZA] = enFinales();
     devolverDesdeFinales.mockResolvedValue({ movida: false, motivo: "Drive no contestó.", permanente: false });
 
-    const r = await reabrirPieza(CARPETA, PIEZA);
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
 
     expect(r.ok).toBe(false);
     const guardada = piezas[PIEZA] as Guardada;
@@ -136,7 +140,7 @@ describe("reabrir una pieza que estaba en «Entregas finales»", () => {
       permanente: true,
     });
 
-    const r = await reabrirPieza(CARPETA, PIEZA);
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
 
     expect(r.ok).toBe(true);
     expect(r.motivo).toContain("no se movió");
@@ -151,10 +155,66 @@ describe("reabrir una pieza que estaba en «Entregas finales»", () => {
     piezas[PIEZA] = enFinales();
     devolverDesdeFinales.mockResolvedValue({ movida: true });
 
-    const r = await reabrirPieza(CARPETA, PIEZA);
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
 
     expect(r).toEqual({ ok: true, motivo: "La pieza volvió a manos del cliente." });
     expect((piezas[PIEZA] as Guardada).mudada).toBe(false);
     expect(moverAFinales).not.toHaveBeenCalled();
+  });
+});
+
+// **Lo único que explica una pieza que estaba cerrada y volvió.** El botón
+// reabría sin preguntar nada, así que en la historia quedaba «Reabrió la pieza
+// para que el cliente la vuelva a mirar» y nada más: ni quien la reabrió se
+// acordaba a la semana, ni el cliente —que recibe el trabajo de vuelta—
+// tenía con qué entender por qué.
+describe("reabrir deja escrito por qué", () => {
+  const aprobada = () => ({
+    carpetaId: CARPETA,
+    estado: "final" as const,
+    ronda: 1,
+    rondasExtra: 0,
+    cambios: [],
+    enviada: false,
+    mudada: false,
+    entregadaEl: "2026-08-01T12:00:00.000Z",
+    versionEntregada: 2,
+    archivos: ["A", "B"],
+    historia: [],
+  });
+
+  it("el motivo queda en la historia de la pieza", async () => {
+    piezas[PIEZA] = aprobada();
+
+    const r = await reabrirPieza(CARPETA, PIEZA, "  mandamos el logo sin el fondo nuevo  ");
+
+    expect(r.ok).toBe(true);
+    const guardada = piezas[PIEZA] as { historia: Array<{ que: string; detalle?: string }> };
+    const reapertura = guardada.historia.find((h) => h.que === "reabierta_por_agencia");
+    expect(reapertura, "no quedó anotada la reapertura").toBeDefined();
+    // Sin los espacios de los costados: lo escribe una persona apurada.
+    expect(reapertura!.detalle).toBe("mandamos el logo sin el fondo nuevo");
+  });
+
+  it("sin motivo no la reabre, y la pieza queda como estaba", async () => {
+    piezas[PIEZA] = aprobada();
+
+    const r = await reabrirPieza(CARPETA, PIEZA, "   ");
+
+    expect(r.ok).toBe(false);
+    expect((piezas[PIEZA] as { estado: string }).estado).toBe("final");
+  });
+
+  it("un motivo larguísimo se recorta y no se guarda entero", async () => {
+    // Llega del navegador: el `maxLength` del campo es una sugerencia, no un
+    // freno. Sin tope, un pegado de mil líneas entra tal cual a la base.
+    piezas[PIEZA] = aprobada();
+
+    const r = await reabrirPieza(CARPETA, PIEZA, "x".repeat(5000));
+
+    expect(r.ok).toBe(true);
+    const guardada = piezas[PIEZA] as { historia: Array<{ que: string; detalle?: string }> };
+    const reapertura = guardada.historia.find((h) => h.que === "reabierta_por_agencia");
+    expect(reapertura!.detalle!.length).toBeLessThanOrEqual(200);
   });
 });
