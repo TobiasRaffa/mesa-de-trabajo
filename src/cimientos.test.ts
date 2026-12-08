@@ -1046,6 +1046,52 @@ describe("las reglas del negocio no se escriben dos veces", () => {
   });
 });
 
+describe("el código de alta sale por correo, no por la pantalla", () => {
+  it("nadie lo dibuja ni lo manda al navegador", () => {
+    // **Estaba en claro en la fila de Admin**, con un botón de copiar: el
+    // código viajaba en el HTML de la pantalla, y de ahí a la captura, al chat
+    // donde se lo pegaba y a quien estuviera mirando. Ahora va al correo de su
+    // dueña (`lib/altaPorCorreo.ts`) y lo único que llega al navegador es si
+    // hay uno esperando.
+    //
+    // Lo que se prohíbe es **leerlo** fuera de los dos lugares que lo
+    // necesitan: `codigoLegible` solo lo usa el armador del correo, y
+    // `codigoDeAltaDe` solo él y la pantalla que pregunta si hay uno —para
+    // contestar sí o no, no cuál—. Ningún `.tsx` puede nombrar ninguno de los
+    // dos: un componente que lee el código lo tiene, y si es de cliente lo
+    // serializa.
+    const PERMITIDOS = [
+      "src/lib/equipo.ts",
+      "src/lib/altaPorCorreo.ts",
+      // Pregunta si hay uno para decidir qué dice el botón; nunca cuál es.
+      "src/app/(admin)/gestion/admin/page.tsx",
+      // Manda el código, y para eso lo lee. No lo devuelve a la pantalla salvo
+      // que el correo no haya salido, que es la salida de emergencia.
+      "src/app/(admin)/gestion/acciones.ts",
+      // La puerta lo compara con lo que escribe la persona.
+      "src/app/(admin)/gestion/entrar/acciones.ts",
+    ];
+
+    const culpables = SIN_PRUEBAS.filter((f) => {
+      const cual = relativo(f);
+      if (PERMITIDOS.includes(cual)) return false;
+      const fuente = readFileSync(f, "utf8");
+      if (cual.endsWith(".tsx")) {
+        return /\bcodigoLegible\b|\bcodigoDeAltaDe\b|\bcodigoDeAlta\b\s*[:=]\s*["`]/.test(
+          fuente
+        );
+      }
+      return /\bcodigoLegible\b|\bcodigoDeAltaDe\b/.test(fuente);
+    }).map(relativo);
+
+    expect(
+      culpables,
+      "Estos leen el código de alta de alguien. Se le manda a su correo con " +
+        "`mandarCodigoDeAlta`; a la pantalla solo le toca saber si hay uno."
+    ).toEqual([]);
+  });
+});
+
 describe("una fecha se escribe de una sola manera", () => {
   it("nadie arma su propio formateador", () => {
     // **Estaban en nueve archivos, y el precio no fue la repetición.** Ninguna

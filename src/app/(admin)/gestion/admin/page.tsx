@@ -17,7 +17,7 @@ import { Plegable } from "@/admin/Plegable";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
 import { FilaDePersona, SumarPersona } from "@/admin/Equipo";
 import { correoConfigurado } from "@/lib/correo";
-import { codigoDeAltaDe, codigoLegible, elEquipo } from "@/lib/equipo";
+import { codigoDeAltaDe, elEquipo } from "@/lib/equipo";
 import { tieneClave } from "@/lib/claves";
 import { puedoAdministrarA } from "@/lib/sesion";
 import { quienesNoPuedenEntrar } from "@/lib/olvidos";
@@ -57,18 +57,19 @@ export default async function Admin() {
       .filter((id): id is string => id !== null)
   );
 
-  // El código con el que entra cada persona que todavía no tiene contraseña.
-  // Se lee acá y no viaja en `Persona`: esta pantalla es de Admin, y es la
-  // única que lo muestra.
-  const codigos = new Map<string, string | null>(
-    await Promise.all(
-      gente
-        .filter((p) => !conClave.has(p.id) && administrables.has(p.id))
-        .map(async (p): Promise<[string, string | null]> => {
-          const codigo = await codigoDeAltaDe(p.id);
-          return [p.id, codigo ? codigoLegible(codigo) : null];
-        })
-    )
+  // **Quién tiene un código pendiente, y no cuál es.** El código se dibujaba
+  // acá en claro, con un botón de copiar: eso lo ponía en el HTML de esta
+  // pantalla, y de ahí en cualquier captura. Ahora va al correo de su dueña
+  // (ver `lib/altaPorCorreo.ts`) y lo único que llega al navegador es si hay
+  // uno esperando, que es lo que cambia qué dice el botón.
+  const conCodigo = new Set(
+    (
+      await Promise.all(
+        gente
+          .filter((p) => !conClave.has(p.id) && administrables.has(p.id))
+          .map(async (p) => ((await codigoDeAltaDe(p.id)) ? p.id : null))
+      )
+    ).filter((id): id is string => id !== null)
   );
 
   const hayCorreo = correoConfigurado();
@@ -173,7 +174,7 @@ export default async function Admin() {
                 key={persona.id}
                 persona={persona}
                 tieneClave={conClave.has(persona.id)}
-                codigoDeAlta={codigos.get(persona.id) ?? null}
+                tieneCodigoDeAlta={conCodigo.has(persona.id)}
                 puedoAdministrar={administrables.has(persona.id)}
                 pidioOtraClave={Boolean(esperando[persona.id])}
                 // Para poder elegir a cuáles llega. Va el nombre porque el

@@ -24,7 +24,7 @@ import { startTransition, useActionState, useEffect, useState } from "react";
 import {
   darDeAlta,
   editarDelEquipo,
-  generarCodigoDeAlta,
+  mandarleElCodigoDeAlta,
   quitarDelEquipo,
   reiniciarClaveDePersona,
 } from "@/app/(admin)/gestion/acciones";
@@ -77,7 +77,7 @@ function sinVaciar(accion: (datos: FormData) => void) {
 export function FilaDePersona({
   persona,
   tieneClave,
-  codigoDeAlta,
+  tieneCodigoDeAlta,
   puedoAdministrar = true,
   pidioOtraClave,
   clientes,
@@ -86,14 +86,17 @@ export function FilaDePersona({
   /** Si ya eligió su contraseña. Sin ella existe en la lista pero no entró nunca. */
   tieneClave: boolean;
   /**
-   * Con qué entra la primera vez, ya legible. `null` si tiene contraseña —no
-   * hace falta— o si se dio de alta antes de que existieran los códigos.
+   * Si le quedó un código de alta esperando.
+   *
+   * **Es un sí o un no, no el código.** El código se le manda a su correo y
+   * no viaja al navegador; acá solo hace falta para saber si está esperando
+   * entrar con uno que ya le llegó, o si hay que mandarle el primero.
    */
-  codigoDeAlta: string | null;
+  tieneCodigoDeAlta: boolean;
   /**
    * Si quien mira puede administrarla. Si llega a más clientes que quien
-   * mira, su código de alta no se muestra ni se puede generar: sería entrar
-   * con su nombre. Ver `puedoAdministrarA`.
+   * mira, no se le puede mandar un código de alta: sería entrar con su
+   * nombre. Ver `puedoAdministrarA`.
    */
   puedoAdministrar?: boolean;
   /** Dijo que no puede entrar y está esperando que se la reinicien. */
@@ -185,7 +188,7 @@ export function FilaDePersona({
             </p>
           )}
           {!tieneClave && puedoAdministrar && (
-            <CodigoDeAlta persona={persona} codigo={codigoDeAlta} />
+            <CodigoDeAlta persona={persona} tieneCodigo={tieneCodigoDeAlta} />
           )}
           {pidioOtraClave && (
             <p className={`${MARCA} text-alerta`}>
@@ -195,6 +198,16 @@ export function FilaDePersona({
           {guardado && (
             <p aria-live="polite" className={`${MARCA} text-acento`}>
               guardado
+            </p>
+          )}
+          {/* **Cambiarle el correo a otra persona le saca la contraseña y le
+              manda un código nuevo.** Si ese correo no salió, el código tiene
+              que aparecer en algún lado o la cuenta queda sin poder entrar.
+              No se apaga solo, al revés que «guardado»: es algo que hay que
+              hacer, no un acuse. */}
+          {estado?.ok && estado.aMano && (
+            <p className="mt-1 text-menudo">
+              <ADarloAMano aMano={estado.aMano} />
             </p>
           )}
         </div>
@@ -571,15 +584,18 @@ function Contrasena({
           aria-live="polite"
           className={`text-menudo font-semibold ${estado.ok ? "text-acento" : "text-alerta"}`}
         >
-          {/* **El código sale en la fila, que ahora sí se ve.** Decía «el que
-              aparece en su fila» mientras quien acababa de reiniciar estaba en
-              la ficha abierta, que tapa justo esa fila. Al recargar, la fila
-              vuelve sin contraseña y con su código nuevo. */}
+          {/* **El código ya no hay que pasarlo.** Decía «en su fila aparece
+              el código de alta nuevo: pasáselo», que era verdad cuando el
+              código se dibujaba; ahora le llega a su correo y acá solo hay que
+              saber si salió. Si no salió, el código aparece abajo. */}
           {estado.ok
-            ? "Lista. En su fila aparece el código de alta nuevo: pasáselo."
+            ? estado.aMano
+              ? "Lista, pero el correo no salió."
+              : "Lista. Le mandamos el código nuevo a su correo."
             : estado.motivo}
         </span>
       )}
+      {estado?.ok && estado.aMano && <ADarloAMano aMano={estado.aMano} />}
     </form>
   );
 }
@@ -587,40 +603,74 @@ function Contrasena({
 /**
  * El código con el que alguien entra la primera vez.
  *
- * Se muestra en la fila, y no escondido detrás de «Editar»: es lo primero que
- * quien administra necesita después de dar de alta a alguien. Si la persona
- * es de antes de que hubiera códigos, acá está el botón para darle uno.
+ * **Ya no se muestra: se le manda a su correo.** Estaba dibujado en la fila,
+ * en claro y con un botón de copiar, y había que pasárselo a mano. Eso lo
+ * ponía en el HTML de esta pantalla —y de ahí en cualquier captura— y dejaba
+ * el trámite a medias esperando que alguien se acordara de mandarlo.
+ *
+ * Lo que queda acá es el botón para mandárselo, y la salida de emergencia:
+ * **si el correo no sale, el código aparece igual**, porque si no no habría
+ * manera de dar de alta a nadie sin una cuenta de correo configurada.
  */
-function CodigoDeAlta({ persona, codigo }: { persona: Persona; codigo: string | null }) {
-  const [estado, generar, generando] = useActionState(generarCodigoDeAlta, null);
-
-  if (codigo) {
-    return (
-      <p className="mt-1 flex flex-wrap items-center gap-2 text-menudo">
-        <span className="text-micro font-extrabold uppercase tracking-wider text-apagado">
-          código de alta
-        </span>
-        <span className="cifras bg-hueco px-2 py-0.5 font-bold tracking-wide">{codigo}</span>
-        {/* Se dicta o se pega en un chat: seleccionarlo a mano en una fila
-            apretada es de las cosas que más se erran. */}
-        <Copiar texto={codigo} />
-      </p>
-    );
-  }
+function CodigoDeAlta({ persona, tieneCodigo }: { persona: Persona; tieneCodigo: boolean }) {
+  const [estado, mandar, mandando] = useActionState(mandarleElCodigoDeAlta, null);
 
   return (
-    <form action={generar} className="mt-1 flex flex-wrap items-center gap-2 text-menudo">
+    <form action={mandar} className="mt-1 flex flex-wrap items-center gap-2 text-menudo">
       <input type="hidden" name="id" value={persona.id} />
-      <span className="text-apagado">Sin código de alta</span>
+      <span className="text-apagado">
+        {tieneCodigo
+          ? "tiene un código de alta esperando"
+          : "sin código de alta: no puede entrar"}
+      </span>
       <button
         type="submit"
-        disabled={generando}
-        className="font-semibold text-acento underline underline-offset-2 disabled:opacity-40"
+        disabled={mandando}
+        className="min-h-toque font-semibold text-acento underline underline-offset-2 disabled:opacity-40"
       >
-        {generando ? "…" : "Generar código"}
+        {mandando
+          ? "Mandando…"
+          : tieneCodigo
+            ? "Mandarle uno nuevo por correo"
+            : "Mandarle un código por correo"}
       </button>
       {estado && !estado.ok && <span className="font-semibold text-alerta">{estado.motivo}</span>}
+      {estado?.ok && !estado.aMano && (
+        <span aria-live="polite" className="font-semibold text-acento">
+          Se lo mandamos a {persona.correo}.
+        </span>
+      )}
+      {estado?.ok && estado.aMano && <ADarloAMano aMano={estado.aMano} />}
     </form>
+  );
+}
+
+/**
+ * El código, a la vista, porque el correo no salió.
+ *
+ * **Es la salida de emergencia y se lee como tal.** Sin cuenta de correo
+ * configurada —o con el correo caído— la cuenta quedaría en la lista sin poder
+ * entrar nunca. Dice el motivo primero: lo que hay que arreglar es eso, no el
+ * código.
+ */
+function ADarloAMano({ aMano }: { aMano: { codigo: string; porque: string } }) {
+  return (
+    <span
+      aria-live="polite"
+      className="flex w-full flex-wrap items-center gap-2 border-l-4 border-espera bg-hueco py-2 pl-3 pr-2"
+    >
+      <span className="w-full font-semibold text-espera">
+        {aMano.porque} Pasale este código a mano:
+      </span>
+      {aMano.codigo ? (
+        <>
+          <span className="cifras bg-lienzo px-2 py-0.5 font-bold tracking-wide">
+            {aMano.codigo}
+          </span>
+          <Copiar texto={aMano.codigo} />
+        </>
+      ) : null}
+    </span>
   );
 }
 
@@ -635,11 +685,15 @@ export function SumarPersona({ clientes }: { clientes: ClienteParaElegir[] }) {
   const [atendida, setAtendida] = useState(estado);
 
   // **Salió bien: se cierra el panel.** Quedaba abierto con los campos
-  // escritos, sin cartel, tapando justo la fila nueva y su código de alta, que
-  // es lo que hay que copiar para terminar el trámite.
+  // escritos y sin cartel, así que lo primero que hacía cualquiera era apretar
+  // «Dar de alta» otra vez para ver si había prendido.
+  //
+  // **Salvo que el correo no haya salido.** Ahí queda el código a la vista
+  // para pasarlo a mano, y cerrar el panel se lo llevaría puesto: es la única
+  // vez que se muestra, porque la fila de esa persona ya no lo dibuja.
   if (estado !== atendida) {
     setAtendida(estado);
-    if (estado?.ok) setAbierto(false);
+    if (estado?.ok && !estado.aMano) setAbierto(false);
   }
 
   if (!abierto) {
@@ -732,6 +786,11 @@ export function SumarPersona({ clientes }: { clientes: ClienteParaElegir[] }) {
         {estado && !estado.ok && (
           <p aria-live="polite" className="text-menudo font-semibold text-alerta">
             {estado.motivo}
+          </p>
+        )}
+        {estado?.ok && estado.aMano && (
+          <p className="text-menudo">
+            <ADarloAMano aMano={estado.aMano} />
           </p>
         )}
 

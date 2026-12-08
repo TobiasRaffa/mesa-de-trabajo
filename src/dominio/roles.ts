@@ -175,8 +175,9 @@ export const recortaA = <T extends { id: string }>(alcance: Alcance, cuales: T[]
  * Si quien llega a `mio` puede administrar a alguien que llega a `suyo`.
  *
  * **Administrar a alguien es poder entrar como esa persona.** Reiniciarle la
- * contraseña o cambiarle el correo deja la cuenta con un código de alta que se
- * lee en Admin: quien lo ve, entra con su nombre. Si esa persona llega a más
+ * contraseña o cambiarle el correo le saca la contraseña y le manda un código
+ * de alta nuevo; si el correo no sale, ese código aparece en la pantalla de
+ * quien lo pidió, y quien lo ve entra con su nombre. Si esa persona llega a más
  * clientes, entrar como ella es saltarse el alcance propio. Por eso solo se
  * administra a quien llega a lo mismo o a menos: «todos» administra a
  * cualquiera, y a quien tiene «todos» solo lo administra otro «todos».

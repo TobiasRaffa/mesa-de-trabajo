@@ -212,9 +212,11 @@ function Estreno({
         </label>
 
         {/* **El código de alta.** Sin él, saber el correo de alguien alcanzaba
-            para quedarse con su cuenta antes de que entrara por primera vez. */}
+            para quedarse con su cuenta antes de que entrara por primera vez.
+            Llega por correo, y el rótulo lo dice: antes se lo pasaban a mano,
+            así que lo primero que hacía cualquiera era buscarlo en un chat. */}
         <label className="flex flex-col gap-1.5">
-          <span className={ETIQUETA}>Código de alta</span>
+          <span className={ETIQUETA}>Código de alta (te llegó por correo)</span>
           <input
             name="codigo"
             autoComplete="one-time-code"

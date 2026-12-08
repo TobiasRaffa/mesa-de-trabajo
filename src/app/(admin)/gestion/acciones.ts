@@ -114,6 +114,7 @@ import { enUnPedido } from "@/lib/porPedido";
 import { marcarVistos } from "@/lib/avisos";
 import {
   cambiarPersona,
+  codigoDeAltaDe,
   correoValido,
   elEquipo,
   personaPorCorreo,
@@ -122,6 +123,7 @@ import {
   seccionesDePersona,
   sumarAlEquipo,
 } from "@/lib/equipo";
+import { mandarCodigoDeAlta } from "@/lib/altaPorCorreo";
 import { ponerResponsable, soltarResponsabilidadesDe } from "@/lib/responsables";
 import {
   esDiaValido,
@@ -1441,9 +1443,32 @@ export async function darDeAlta(_previo: unknown, formulario: FormData) {
     return { ok: false as const, motivo: "Elegí al menos un cliente, o marcá «todos»." };
   }
 
-  await sumarAlEquipo({ nombre, correo, rol, sueltas, clientes });
+  const persona = await sumarAlEquipo({ nombre, correo, rol, sueltas, clientes });
+  // **El código se lee aparte a propósito.** `sumarAlEquipo` devuelve la ficha
+  // sin él —así nadie lo recibe por accidente, y hay una prueba que lo
+  // verifica—, así que para mandarlo hay que pedirlo.
+  const aMano = await avisarleDelCodigo(persona.id, { nombre: persona.nombre, correo });
   revalidatePath("/gestion", "layout");
-  return { ok: true as const };
+  return { ok: true as const, aMano };
+}
+
+/**
+ * Le manda a alguien su código de alta y contesta qué hacer si no salió.
+ *
+ * `null` quiere decir «llegó, no hay nada que hacer». Lo otro es el código
+ * para pasarlo a mano y por qué hubo que llegar a eso: sin esa salida, una
+ * agencia sin cuenta de correo configurada no podría dar de alta a nadie.
+ */
+async function avisarleDelCodigo(
+  id: string,
+  persona: { nombre: string; correo: string }
+): Promise<{ codigo: string; porque: string } | null> {
+  const codigo = await codigoDeAltaDe(id);
+  if (!codigo) {
+    return { codigo: "", porque: "No le quedó ningún código de alta: probá de nuevo." };
+  }
+  const entrega = await mandarCodigoDeAlta(persona, codigo);
+  return entrega.llego ? null : { codigo: entrega.codigo, porque: entrega.porque };
 }
 
 /**
@@ -1515,16 +1540,22 @@ export async function editarDelEquipo(_previo: unknown, formulario: FormData) {
   // sí se tocan solo con otra persona: a una misma no tiene sentido dejarla
   // afuera por corregirse el correo.
   const cambioDeCorreo = correo.toLowerCase() !== persona.correo.trim().toLowerCase();
+  /** El código nuevo, si no se lo pudo mandar. */
+  let aMano: { codigo: string; porque: string } | null = null;
   if (cambioDeCorreo) {
     if ((await quienSoy())?.id !== id) {
       await sacarClave(id);
       await renovarCodigoDeAlta(id);
+      // **Al correo nuevo, que es el que acabamos de guardar.** Es la cuenta
+      // de esa persona desde ahora: mandarlo al viejo sería mandarlo al buzón
+      // que se quiso dejar atrás.
+      aMano = await avisarleDelCodigo(id, { nombre: persona.nombre, correo });
     }
     await anularLinksSinFrenar(id);
   }
 
   revalidatePath("/gestion", "layout");
-  return { ok: true as const };
+  return { ok: true as const, aMano };
 }
 
 /**
@@ -1551,17 +1582,23 @@ export async function reiniciarClaveDePersona(_previo: unknown, formulario: Form
   await renovarCodigoDeAlta(id);
   await anularLinksSinFrenar(id);
   await darPorAtendido(id);
+  const aMano = await avisarleDelCodigo(id, persona);
   revalidatePath("/gestion", "layout");
-  return { ok: true as const };
+  return { ok: true as const, aMano };
 }
 
 /**
- * Un código de alta para quien no lo tiene.
+ * Le manda a alguien un código de alta nuevo, a su correo.
  *
- * Existe por las personas dadas de alta antes de que hubiera códigos: están
- * en la lista, no tienen contraseña, y sin código no pueden elegirla.
+ * Es para los dos casos en que el primero no sirvió: quien se dio de alta
+ * antes de que existieran los códigos —está en la lista, no tiene contraseña,
+ * y sin código no puede elegirla— y quien dice que el correo no le llegó.
+ *
+ * **Siempre genera uno nuevo**, no reenvía el que había. Es más simple de
+ * explicar —«el último que te mandamos es el que sirve»— y deja sin valor a
+ * cualquier código que haya quedado dando vueltas en un chat o en un buzón.
  */
-export async function generarCodigoDeAlta(_previo: unknown, formulario: FormData) {
+export async function mandarleElCodigoDeAlta(_previo: unknown, formulario: FormData) {
   if (!(await puedoVer("admin"))) return NO_ES_TUYO;
 
   const id = String(formulario.get("id") ?? "");
@@ -1570,8 +1607,9 @@ export async function generarCodigoDeAlta(_previo: unknown, formulario: FormData
   if (!(await puedoAdministrarA(persona))) return NO_LA_ADMINISTRAS;
 
   await renovarCodigoDeAlta(id);
+  const aMano = await avisarleDelCodigo(id, persona);
   revalidatePath("/gestion", "layout");
-  return { ok: true as const };
+  return { ok: true as const, aMano };
 }
 
 export async function quitarDelEquipo(_previo: unknown, formulario: FormData) {

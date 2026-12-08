@@ -278,9 +278,10 @@ export async function entrar(_previo: unknown, formulario: FormData) {
         ok: false as const,
         primeraVez: true as const,
         motivo: (await codigoDeAltaDe(persona.id))
-          ? "Ese código de alta no es. Te lo pasa quien te dio de alta: lo ve en Admin."
+          ? "Ese código de alta no es. Te lo mandamos por correo; si no lo " +
+            "encontrás, pedile a quien administra que te mande uno nuevo."
           : "Tu cuenta todavía no tiene código de alta. Pedile a quien administra " +
-            "que te lo genere en Admin y te lo pase.",
+            "que te mande uno por correo.",
       };
     }
     const problema = problemaConLaNueva(clave, repetida);

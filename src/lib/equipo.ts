@@ -84,7 +84,8 @@ export type Persona = {
  * desplegable de «quién lo lleva»—, así que lo que va ahí lo ve cualquiera
  * del equipo. El código de alta no puede: es con lo que se reclama una cuenta.
  * Se guarda en la misma ficha, pero se lee solo por `codigoDeAltaDe`, que
- * únicamente llaman la puerta y la pantalla de Admin.
+ * únicamente llaman la puerta —para compararlo— y el armador del correo que se
+ * lo manda a su dueña. Hay un guardián en `cimientos.test.ts` que lo verifica.
  */
 type Guardada = Persona & {
   /**

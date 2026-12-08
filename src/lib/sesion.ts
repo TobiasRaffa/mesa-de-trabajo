@@ -249,9 +249,11 @@ export async function miAlcance(): Promise<Alcance> {
  *
  * **Es lo que separa «entrar a Admin» de «entrar como cualquiera».** Un admin
  * acotado a dos clientes le reiniciaba la contraseña a alguien que llega a
- * todos, leía el código de alta nuevo en su fila y entraba con su nombre. Lo
- * usan las acciones del equipo y la pantalla de Admin, que solo muestra los
- * códigos de quien se puede administrar. La regla vive en `abarca`.
+ * todos, leía el código de alta nuevo en su fila y entraba con su nombre. Hoy
+ * el código va al correo de su dueña, pero si ese correo no sale vuelve a la
+ * pantalla de quien lo pidió, así que la regla sigue haciendo falta. Lo usan
+ * las acciones del equipo y la pantalla de Admin, que solo ofrece mandarle un
+ * código a quien se puede administrar. La regla vive en `abarca`.
  */
 export async function puedoAdministrarA(p: Persona): Promise<boolean> {
   return abarca(await miAlcance(), p.clientes);
