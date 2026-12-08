@@ -48,9 +48,15 @@ export default async function UnCliente({
     return <ErrorDeDrive error={error} titulo="El cliente" />;
   }
 
-  // La primera carpeta de trabajo visible: es de la que se suele hablar, y la
-  // que se nombra en los mensajes listos.
-  const principal = contenido.carpetas.find((c) => !c.reservada && c.visible);
+  // La carpeta de la que se habla en los mensajes listos: la que tiene algo
+  // esperando al cliente, y si ninguna, la que tiene algo en juego.
+  //
+  // **Era la primera de la lista.** Con «Banners» vacía arriba y la pieza
+  // esperando en «Logo», los mensajes nombraban a «Banners»: «quedó aprobado
+  // entero» de una carpeta sin una sola pieza.
+  const principal = contenido.carpetas
+    .filter((c) => !c.reservada && c.visible)
+    .sort((a, b) => b.sinRevisar - a.sinRevisar || b.enJuego - a.enJuego)[0];
 
   return (
     <main className={PANTALLA}>

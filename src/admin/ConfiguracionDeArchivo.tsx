@@ -18,7 +18,7 @@ import { hayAlgoParaEntregar } from "@/dominio/pieza";
 import type { NodoArchivo } from "@/admin/datos/arbol";
 import type { DelEquipo } from "@/lib/equipo";
 
-import { TITULO } from "@/admin/estilos";
+import { RENGLON, TITULO } from "@/admin/estilos";
 import { Boton } from "@/ui/Boton";
 import { Reabrir } from "@/admin/Reabrir";
 
@@ -82,9 +82,9 @@ export function ConfiguracionDeArchivo({
         alGuardar={alGuardar}
       />
 
-      <section>
+      <section className={RENGLON}>
         <h4 className={TITULO}>Quién lo lleva</h4>
-        <div className="mt-2">
+        <div className="flex min-w-0 sm:justify-end">
           <Responsable
             nivel="archivo"
             id={archivo.id}
@@ -96,9 +96,9 @@ export function ConfiguracionDeArchivo({
         </div>
       </section>
 
-      <section>
+      <section className={RENGLON}>
         <h4 className={TITULO}>Tiempo de revisión</h4>
-        <div className="mt-2">
+        <div className="flex min-w-0 sm:justify-end">
           <DiasDeRevision
             nivel="archivo"
             id={archivo.id}

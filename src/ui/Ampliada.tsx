@@ -67,7 +67,7 @@ export function Ampliada({ laminas, onCerrar }: Props) {
           <figure
             key={lamina.src}
             onClick={(e) => e.stopPropagation()}
-            className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3"
+            className={`flex min-h-0 min-w-0 flex-1 flex-col items-center gap-3 ${dos ? "justify-start" : "justify-center"}`}
           >
             {lamina.rotulo && (
               <figcaption className="shrink-0 bg-white/15 px-3 py-1 text-micro font-extrabold uppercase tracking-widest text-white">
@@ -79,7 +79,7 @@ export function Ampliada({ laminas, onCerrar }: Props) {
               alt={lamina.alt}
               nombre={lamina.alt}
               tono="oscuro"
-              className="min-h-0 w-full flex-1 object-contain"
+              className={`min-h-0 w-full flex-1 object-contain ${dos ? "object-top" : ""}`}
             />
           </figure>
         ))}

@@ -64,8 +64,8 @@ export function Puerta({ token }: { token: string }) {
 
           {estado && !estado.ok && (
             <p
-              aria-live="polite"
-              className="border-l-4 border-alerta bg-alerta-tenue px-4 py-3 text-normal font-semibold text-alerta"
+              role="alert"
+              className="border-l-4 border-alerta bg-alerta-tenue px-3 py-2 text-menudo font-semibold text-alerta"
             >
               {estado.motivo}
             </p>

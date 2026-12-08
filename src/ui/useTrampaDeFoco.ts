@@ -21,7 +21,7 @@
 // entera que se estaba revisando. Por eso hay una pila: solo la de más arriba
 // atiende el teclado, y las de abajo esperan su turno.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { abrir, cerrar, esLaDeArriba, type Ficha } from "@/ui/pilaDeVentanas";
 
 const ENFOCABLES = [
@@ -63,6 +63,14 @@ export function useTrampaDeFoco<T extends HTMLElement>(alCerrar: () => void) {
   // el orden de la pila sea el orden en que las ventanas aparecieron.
   const ficha = useRef<Ficha | null>(null);
 
+  // **Lo que tenía el foco, anotado antes de dibujar la ventana.** Se leía en
+  // el efecto, y para entonces el `autoFocus` de un campo de adentro ya se lo
+  // había llevado: al cerrar, el foco «volvía» a ese campo, que ya no existía,
+  // y caía en la nada. Quien usa teclado perdía su lugar en la pantalla.
+  const [veniaDe] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)
+  );
+
   // Entrar y salir: solo al abrir y al cerrar.
   useEffect(() => {
     const contenedor = marco.current;
@@ -71,8 +79,6 @@ export function useTrampaDeFoco<T extends HTMLElement>(alCerrar: () => void) {
     const mia = abrir();
     ficha.current = mia;
     fichas.set(contenedor, mia);
-
-    const veniaDe = document.activeElement as HTMLElement | null;
 
     // **Qué se enfoca al abrir.** Era el primer enfocable, y el primer
     // enfocable de una ventana es casi siempre la cruz de cerrar. Dos costos,
@@ -97,7 +103,7 @@ export function useTrampaDeFoco<T extends HTMLElement>(alCerrar: () => void) {
       // no se sienta como caerse a la nada.
       veniaDe?.focus?.();
     };
-  }, []);
+  }, [veniaDe]);
 
   // No dejar que el foco se escape, y cerrar con Escape.
   useEffect(() => {

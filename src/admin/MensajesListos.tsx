@@ -94,8 +94,8 @@ export function MensajesListos({
                     value={texto}
                     onChange={(e) => setTexto(e.target.value)}
                     rows={6}
-                    className="w-full resize-y border border-linea bg-lienzo p-3 font-mono text-menudo
-                               transition-colors focus:border-acento focus:outline-none"
+                    className="field-sizing-content min-h-36 w-full resize-y border border-linea bg-lienzo p-3 font-mono text-menudo
+                               transition-colors focus:border-acento"
                   />
                   <div className="mt-2 flex flex-wrap items-center gap-3">
                     <button

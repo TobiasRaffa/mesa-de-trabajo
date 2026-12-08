@@ -262,9 +262,13 @@ export function FiltrosDelTablero({
           Filtros
           {puesto && <span className="ml-2 text-acento">· {cuantos} {cuantos === 1 ? "trabajo" : "trabajos"}</span>}
         </span>
-        <span aria-hidden="true" className={`transition-transform ${abiertos ? "rotate-180" : ""}`}>
-          ▾
-        </span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          className={`h-4 w-4 transition-transform ${abiertos ? "rotate-180" : ""}`}
+        >
+          <path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       <div
         className={`${abiertos ? "mt-2 flex" : "hidden"} flex-wrap items-center gap-2 sm:mt-0 sm:flex`}
@@ -363,11 +367,11 @@ function BotonDeFiltro({
       type="button"
       onClick={onTocar}
       aria-pressed={puesto}
-      className={`rounded-full min-h-toque border-2 border-linea px-3 text-menudo font-bold tracking-tight
-                  transition-colors sm:min-h-0 sm:h-8 ${
+      className={`rounded-full min-h-toque border-2 border-linea px-3 text-base font-bold tracking-tight
+                  transition-colors sm:min-h-0 sm:h-8 sm:text-menudo ${
                     puesto
                       ? "border-tinta bg-tinta text-lienzo"
-                      : "text-tinta hover:bg-hueco"
+                      : "bg-lienzo text-tinta hover:bg-hueco"
                   }`}
     >
       {children}

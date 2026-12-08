@@ -61,7 +61,7 @@ export default async function Chats({ searchParams }: PageProps<"/gestion/chats"
                 renglon={
                   <div className="px-4 py-4 transition-colors hover:bg-hueco/60">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-guia font-bold tracking-tight">{chat.cliente}</h2>
+                      <h2 className="text-guia font-bold normal-case tracking-tight">{chat.cliente}</h2>
                       {chat.sinLeer > 0 && (
                         <span className="bg-acento px-2 py-0.5 text-micro font-extrabold uppercase tracking-wider text-white">
                           {chat.sinLeer} sin leer

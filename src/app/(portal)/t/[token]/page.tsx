@@ -31,18 +31,18 @@ export default async function Entrega({ params }: PageProps<"/t/[token]">) {
   // decirlo confirmaría cuál de las dos cosas es.
   if (!puerta) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8">
-        <div className="max-w-md">
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 py-12">
+        <div>
           {/* **Con la marca.** Estas dos pantallas salían peladas: un título
               gris en el medio de una página en blanco. Quien abre un link y
               encuentra eso no sabe si le erró a la dirección o si el sitio de
               la agencia se rompió. */}
-          <Marca className="mb-8" />
-          <h1 className="text-titulo font-extrabold tracking-tight">
+          <Marca />
+          <h1 className="mt-8 text-grande font-extrabold leading-none tracking-tighter">
             Este link no está disponible
           </h1>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -75,10 +75,10 @@ export default async function Entrega({ params }: PageProps<"/t/[token]">) {
     console.error("No se pudo armar el portal del cliente:", error);
 
     return (
-      <div className="flex min-h-screen items-center justify-center p-8">
-        <div className="max-w-lg">
-          <Marca className="mb-8" />
-          <h1 className="text-titulo font-extrabold tracking-tight">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 py-12">
+        <div>
+          <Marca />
+          <h1 className="mt-8 text-grande font-extrabold leading-none tracking-tighter">
             No pudimos abrir la carpeta
           </h1>
           {/* Casi siempre es Drive que tardó o tropezó: volver a intentar es lo

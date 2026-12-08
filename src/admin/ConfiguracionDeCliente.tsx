@@ -119,7 +119,7 @@ export function ConfiguracionDeCliente({
             defaultValue={cliente.telefono}
             aria-label="Teléfono del cliente"
             className="h-8 w-44 border border-linea bg-lienzo px-2 text-menudo
-                       focus:border-acento focus:outline-none"
+                       focus:border-acento"
           />
           <button
             type="submit"
@@ -155,7 +155,7 @@ export function ConfiguracionDeCliente({
             placeholder={String(VUELTAS_POR_OMISION)}
             aria-label="Vueltas incluidas"
             className="h-8 w-20 border border-linea bg-lienzo px-2 text-menudo
-                       focus:border-acento focus:outline-none"
+                       placeholder:text-apagado focus:border-acento"
           />
           <button
             type="submit"
@@ -205,7 +205,7 @@ export function ConfiguracionDeCliente({
 /** Un renglón del panel: el nombre de la opción a la izquierda, el control a la derecha. */
 function Renglon({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 first:pt-0">
+    <section className="flex flex-col gap-2 py-2.5 first:pt-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4">
       <h4 className={TITULO}>{titulo}</h4>
       <div className="flex min-w-0 justify-end">{children}</div>
     </section>

@@ -37,8 +37,8 @@ export function Copiar({
       onClick={copiar}
       className={
         className ??
-        "shrink-0 border border-linea bg-lienzo px-2 py-0.5 text-micro font-extrabold " +
-          "uppercase tracking-wider text-tinta transition-colors hover:bg-hueco"
+        "inline-flex min-h-8 shrink-0 items-center rounded-full border-2 border-tinta bg-lienzo px-3 " +
+          "text-micro font-extrabold uppercase tracking-wider text-tinta transition-colors hover:bg-hueco"
       }
     >
       {copiado ? "Copiado" : etiqueta}

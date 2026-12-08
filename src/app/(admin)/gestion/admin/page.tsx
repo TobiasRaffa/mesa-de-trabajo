@@ -108,7 +108,7 @@ export default async function Admin() {
       <EncabezadoDePagina titulo="Admin" />
 
       {/* ------------------------- Claves de los clientes ----------------- */}
-      <div className="mt-10 border-t border-linea pt-5">
+      <div className="mt-8">
       {/* **Cerradas de entrada, siempre.** Se abrían solas y recordaban si
           quedaron abiertas; se pidió que no: Admin se abre a hacer una cosa,
           y los dos títulos con su resumen alcanzan para elegir cuál. */}

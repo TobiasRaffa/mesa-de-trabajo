@@ -45,7 +45,7 @@ export function LinkParaCompartir({
         href={camino}
         target="_blank"
         rel="noreferrer noopener"
-        className="min-w-0 flex-1 truncate font-mono text-menudo text-tinta underline
+        className="min-w-0 basis-full truncate font-mono text-menudo text-tinta underline sm:basis-0 sm:flex-1
                    underline-offset-2 transition-colors hover:text-acento"
       >
         {camino}
@@ -53,8 +53,8 @@ export function LinkParaCompartir({
       <button
         type="button"
         onClick={copiar}
-        className="shrink-0 border border-linea bg-lienzo px-3 py-1.5 text-micro font-extrabold
-                   uppercase tracking-wider text-tinta transition-colors hover:bg-hueco"
+        className="inline-flex min-h-8 shrink-0 items-center rounded-full border-2 border-tinta bg-lienzo px-3
+                   text-micro font-extrabold uppercase tracking-wider text-tinta transition-colors hover:bg-hueco"
       >
         {copiado ? "Copiado" : "Copiar"}
       </button>

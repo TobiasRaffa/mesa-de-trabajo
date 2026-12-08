@@ -43,7 +43,7 @@ const ETIQUETA = "text-micro font-extrabold uppercase tracking-widest text-apaga
  * Las salidas de costado de la entrada: el código de alta, la contraseña
  * olvidada. Texto sin recuadro, pero con los 44 píxeles que pide un dedo.
  */
-const SALIDA = "min-h-toque h-auto! px-0!";
+const SALIDA = "min-h-toque sm:min-h-toque! h-auto! w-fit px-0!";
 
 /** Correo, contraseña, entrar. La primera vez, el código de alta y la contraseña nueva. */
 export function Entrar({ volver }: {
@@ -265,7 +265,7 @@ function Estreno({
       </form>
 
       {alVolver ? (
-        <Boton variante="sutil" tamano="chico" className="mt-6 self-start" onClick={alVolver}>
+        <Boton variante="sutil" tamano="chico" className={`${SALIDA} mt-6 self-start`} onClick={alVolver}>
           Ya tengo contraseña
         </Boton>
       ) : null}
@@ -279,8 +279,22 @@ function Estreno({
  * Solo pide la contraseña y su repetición: el link ya dice quién es. Si el link
  * no sirve, lo dice y ofrece volver a pedir uno.
  */
-export function Restablecer({ token }: { token: string }) {
+export function Restablecer({ token, vencido = false }: { token: string; vencido?: boolean }) {
   const [estado, mandar, yendo] = useActionState(restablecer, null);
+
+  // **Se dice al abrirlo.** Con un link vencido o ya usado se mostraba el
+  // formulario entero: se elegía una contraseña, se repetía, y recién al
+  // enviar aparecía que el link no servía.
+  if (vencido) {
+    return (
+      <Marco titulo="Restablecer">
+        <p className="mt-6 font-semibold">Este link ya no sirve. Pedí uno nuevo.</p>
+        <a href="/gestion/entrar" className="mt-6 font-bold underline">
+          Volver a entrar y pedir otro link
+        </a>
+      </Marco>
+    );
+  }
 
   if (!token) {
     return (

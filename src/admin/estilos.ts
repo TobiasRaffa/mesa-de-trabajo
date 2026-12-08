@@ -13,19 +13,27 @@
 export const TITULO =
   "font-mono text-micro font-bold uppercase tracking-widest text-apagado";
 
+/**
+ * Un renglón de un panel: el nombre de la opción a la izquierda y el control a
+ * la derecha; en el teléfono, uno abajo del otro. Los tres paneles —cliente,
+ * carpeta, archivo— usan este, y el del archivo apilaba todo.
+ */
+export const RENGLON =
+  "flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4";
+
 /** Un desplegable o un campo de texto. */
 export const CAMPO =
   "h-8 border border-linea bg-lienzo px-2 text-base font-bold sm:text-menudo " +
-  "focus:border-acento focus:outline-none disabled:opacity-40";
+  "focus:border-acento disabled:opacity-40";
 
 /** El botón que confirma un cambio. */
 export const GUARDAR =
-  "h-8 shrink-0 rounded-full bg-tinta px-3.5 font-mono text-micro font-bold uppercase tracking-wider " +
+  "min-h-toque sm:min-h-0 sm:h-8 shrink-0 rounded-full bg-tinta px-3.5 font-mono text-micro font-bold uppercase tracking-wider " +
   "text-lienzo transition-colors hover:bg-tinta/90 disabled:opacity-40";
 
 /** Un botón secundario del panel. */
 export const BOTON =
-  "h-8 shrink-0 rounded-full border-2 border-tinta px-3.5 text-menudo font-bold tracking-tight " +
+  "min-h-toque sm:min-h-0 sm:h-8 shrink-0 rounded-full border-2 border-tinta px-3.5 text-menudo font-bold tracking-tight " +
   "text-tinta transition-colors hover:bg-hueco disabled:opacity-40";
 
 /** «heredado», «falta», y demás rótulos al costado de un control. */

@@ -13,6 +13,7 @@
 // saber **qué** dice un comentario está la ficha de la pieza, que es su lugar.
 
 import { dondeSeGuarda } from "@/lib/almacen";
+import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
 import { variablesFaltantes } from "@/lib/entorno";
 import { misClientes } from "@/admin/datos/clientes";
 import { urlDeMiniatura } from "@/lib/miniaturas";
@@ -108,13 +109,8 @@ export default async function Diagnostico() {
   const anduvo = faltantes.length === 0 && !error;
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
-      <p className="font-mono text-xs uppercase tracking-widest text-slate-500">
-        Mesa de trabajo · diagnóstico
-      </p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight">
-        ¿Llega la aplicación hasta Drive?
-      </h1>
+    <main className={PANTALLA}>
+      <EncabezadoDePagina titulo="Diagnóstico" bajada="¿Llega la aplicación hasta Drive?" />
 
       {/*
         Dónde se guarda lo que la agencia carga. Es lo primero que hay que
@@ -125,15 +121,15 @@ export default async function Diagnostico() {
       <div
         className={`mt-8 border-l-2 p-5 ${
           dondeSeGuarda === "Supabase"
-            ? "border-slate-300 bg-slate-50"
-            : "border-amber-600 bg-amber-50"
+            ? "border-linea bg-lienzo"
+            : "border-espera-borde bg-espera-tenue"
         }`}
       >
         <p className="font-semibold">
           Lo que se carga se guarda en: <span className="font-mono">{dondeSeGuarda}</span>
         </p>
         {dondeSeGuarda === "archivos" && (
-          <p className="mt-2 text-sm text-amber-900">
+          <p className="mt-2 text-menudo text-espera">
             Sirve acá, en esta computadora. En internet no: el disco es de solo
             lectura y se borra en cada despliegue. Antes de subir hay que cargar{" "}
             <code className="font-mono">SUPABASE_URL</code> y{" "}
@@ -143,17 +139,17 @@ export default async function Diagnostico() {
       </div>
 
       {faltantes.length > 0 && (
-        <div className="mt-8 border-l-2 border-amber-600 bg-amber-50 p-5">
-          <p className="font-semibold text-amber-900">Falta configurar el entorno.</p>
+        <div className="mt-8 border-l-2 border-espera-borde bg-espera-tenue p-5">
+          <p className="font-semibold text-espera">Falta configurar el entorno.</p>
           <ul className="mt-3 space-y-1">
             {faltantes.map((v) => (
-              <li key={v.nombre} className="text-sm text-amber-900">
+              <li key={v.nombre} className="text-menudo text-espera">
                 <code className="font-mono font-semibold">{v.nombre}</code>
-                <span className="text-amber-800"> — {v.para}</span>
+                <span className="text-espera"> — {v.para}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-sm text-amber-800">
+          <p className="mt-3 text-menudo text-espera">
             En tu máquina se cargan desde <code className="font-mono">.env.local</code>. En
             Netlify, en Site settings → Environment variables.
           </p>
@@ -161,13 +157,13 @@ export default async function Diagnostico() {
       )}
 
       {error && (
-        <div className="mt-8 border-l-2 border-red-600 bg-red-50 p-5">
-          <p className="font-semibold text-red-900">No llegó.</p>
+        <div className="mt-8 border-l-2 border-alerta bg-alerta-tenue p-5">
+          <p className="font-semibold text-alerta">No llegó.</p>
           {/* **El detalle va a los registros del servidor, no a la pantalla.**
               El mensaje de Google trae identificadores de carpeta y a veces la
               dirección de la cuenta de servicio. Es la misma regla que ya
               seguían las rutas de API y la pantalla del portal. */}
-          <p className="mt-2 text-sm text-red-800">
+          <p className="mt-2 text-menudo text-alerta">
             El motivo quedó en los registros del servidor. Lo más común es que
             falte compartirle la carpeta al robot, o que la llave esté vencida.
           </p>
@@ -175,11 +171,11 @@ export default async function Diagnostico() {
       )}
 
       {anduvo && archivos && (
-        <div className="mt-8 border-l-2 border-emerald-600 bg-emerald-50 p-5">
-          <p className="font-semibold text-emerald-900">
+        <div className="mt-8 border-l-2 border-lima bg-listo-tenue p-5">
+          <p className="font-semibold text-tinta">
             Llegó. {archivos.length} archivos leídos de la carpeta.
           </p>
-          <p className="mt-1 text-sm text-emerald-800">
+          <p className="mt-1 text-menudo text-tinta-suave">
             La cuenta de servicio, las variables de entorno y la conexión con Drive funcionan.
           </p>
         </div>
@@ -189,13 +185,13 @@ export default async function Diagnostico() {
         <div
           className={`mt-4 border-l-2 p-5 ${
             comentarios.ok
-              ? "border-emerald-600 bg-emerald-50"
-              : "border-red-600 bg-red-50"
+              ? "border-lima bg-listo-tenue"
+              : "border-alerta bg-alerta-tenue"
           }`}
         >
           <p
             className={`font-semibold ${
-              comentarios.ok ? "text-emerald-900" : "text-red-900"
+              comentarios.ok ? "text-tinta" : "text-alerta"
             }`}
           >
             {comentarios.ok
@@ -203,8 +199,8 @@ export default async function Diagnostico() {
               : `Comentarios de Drive: no se pudieron leer. ${comentarios.detalle}`}
           </p>
           <p
-            className={`mt-1 text-sm ${
-              comentarios.ok ? "text-emerald-800" : "text-red-800"
+            className={`mt-1 text-menudo ${
+              comentarios.ok ? "text-tinta-suave" : "text-alerta"
             }`}
           >
             Es lo que hace que lo escrito encima de un PDF en Drive aparezca en
@@ -216,7 +212,7 @@ export default async function Diagnostico() {
               escribió —gente real, clientes de la agencia— para diagnosticar
               algo que se contesta con dos números. */}
           {comentarios.anclas.length > 0 && (
-            <p className="mt-3 font-mono text-xs text-emerald-900">
+            <p className="mt-3 font-mono text-micro text-tinta">
               {comentarios.anclas.length}{" "}
               {comentarios.anclas.length === 1 ? "comentario leído" : "comentarios leídos"}
               {"; "}
@@ -229,16 +225,16 @@ export default async function Diagnostico() {
 
       {archivos && archivos.length > 0 && (
         <>
-          <h2 className="mt-12 font-mono text-xs uppercase tracking-widest text-slate-500">
+          <h2 className="mt-12 font-mono text-micro font-bold uppercase tracking-widest text-apagado">
             Miniaturas servidas por nuestro servidor
           </h2>
           <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
             {archivos.map((a) => (
-              <li key={a.id} className="overflow-hidden border border-slate-200 bg-white">
+              <li key={a.id} className="overflow-hidden border border-linea bg-lienzo">
                 {/* El nombre queda de fondo. Si la miniatura no carga se ve el
                     nombre en lugar de un ícono roto. Sin JavaScript. */}
-                <div className="relative grid aspect-square place-items-center bg-slate-100 p-2">
-                  <span className="text-center font-mono text-[10px] leading-tight text-slate-400">
+                <div className="relative grid aspect-square place-items-center bg-hueco p-2">
+                  <span className="text-center font-mono text-micro leading-tight text-tinta-suave">
                     {a.name}
                   </span>
                   {a.thumbnailLink && (
@@ -249,11 +245,11 @@ export default async function Diagnostico() {
                     <img
                       src={urlDeMiniatura(a.id, 400, a.modifiedTime)}
                       alt={a.name}
-                      className="absolute inset-0 h-full w-full bg-slate-100 object-cover"
+                      className="absolute inset-0 h-full w-full bg-hueco object-cover"
                     />
                   )}
                 </div>
-                <p className="truncate border-t border-slate-200 p-2 font-mono text-[11px] text-slate-600">
+                <p className="truncate border-t border-linea p-2 font-mono text-micro text-tinta-suave">
                   {a.name}
                 </p>
               </li>

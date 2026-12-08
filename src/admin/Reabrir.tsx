@@ -116,7 +116,7 @@ export function Reabrir({
         placeholder="Motivo"
         aria-label="Por qué se reabre"
         className="h-9 min-w-0 flex-1 basis-40 border border-linea bg-lienzo px-2 text-base sm:text-menudo
-                   focus:border-acento focus:outline-none"
+                   focus:border-acento"
       />
       <Boton variante="contorno" tamano="chico" type="submit" disabled={yendo}>
         {yendo ? "…" : "Reabrir"}

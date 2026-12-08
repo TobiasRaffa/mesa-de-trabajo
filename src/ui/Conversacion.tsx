@@ -504,7 +504,7 @@ function Burbuja({
   // sin burbuja, para que se lea como lo que es.
   if (mensaje.de === "sistema") {
     return (
-      <li ref={ref} className="flex flex-col pt-3">
+      <li ref={ref} className="flex scroll-mt-12 flex-col pt-3">
         {fecha}
         {raya}
         <p className="self-center rounded-full bg-hueco px-4 py-1.5 text-center text-menudo text-tinta-suave">
@@ -523,7 +523,7 @@ function Burbuja({
     // Pegado al de arriba cuando sigue la racha; con aire cuando empieza otra.
     <li
       ref={ref}
-      className={`flex flex-col ${mio ? "items-end" : "items-start"} ${sigue ? "pt-1" : "pt-3"}`}
+      className={`flex scroll-mt-12 flex-col ${mio ? "items-end" : "items-start"} ${sigue ? "pt-1" : "pt-3"}`}
     >
       {fecha && <div className="w-full">{fecha}</div>}
       {raya}

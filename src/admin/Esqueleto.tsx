@@ -36,11 +36,11 @@ export function Esqueleto({
 }) {
   return (
     <main className={PANTALLA} aria-busy="true">
-      <header className="border-b-2 border-tinta pb-6">
+      <header className="border-b-2 border-tinta pb-4">
         {titulo ? (
           <h1 className="text-grande font-extrabold tracking-tight">{titulo}</h1>
         ) : (
-          <span className="block h-9 w-56 animate-pulse bg-hueco" />
+          <span className="block h-6 w-56 animate-pulse bg-hueco" />
         )}
       </header>
       {/* **Dice qué está pasando, en voz alta.** Estaba solo para lectores de

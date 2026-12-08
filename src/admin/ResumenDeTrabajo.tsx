@@ -109,16 +109,10 @@ const COLUMNAS = "lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8";
  */
 const DE_LA_IMAGEN = "flex-auto px-3! whitespace-nowrap lg:min-w-0 lg:flex-1";
 
-/**
- * La palabra de un botón de la barra, que en el teléfono se calla.
- *
- * **La barra crecía a tres o cuatro renglones.** Con las palabras puestas,
- * Drive, Ampliar, Comparar, Entregar y Configurar no entran en 375 píxeles y
- * se apilaban: un cuarto de la pantalla en botones, y la pieza —que es lo que
- * se vino a mirar— quedaba en una franja. En el teléfono queda el dibujo, que
- * se reconoce igual, y el nombre lo dice `aria-label` para quien no lo ve.
- */
-const SOLO_EN_GRANDE = "hidden sm:inline";
+// **Los botones de la imagen dicen qué hacen también en el teléfono.** Eran
+// solo dibujo, y con tres dibujos parecidos había que adivinar. Con palabras
+// cortas («Comparar» en vez de «Comparar v4») entran los tres en un renglón
+// de 375; el detalle vuelve desde `sm`.
 
 export type TrabajoParaMirar = {
   clienteId: string;
@@ -493,7 +487,7 @@ export function ResumenDeTrabajo({
                   className={DE_LA_IMAGEN}
                 >
                   <IconoDrive />
-                  <span className={SOLO_EN_GRANDE}>Drive</span>
+                  <span>Drive</span>
                 </BotonEnlace>
               )}
 
@@ -526,7 +520,7 @@ export function ResumenDeTrabajo({
                 }}
               >
                 <IconoAmpliar />
-                <span className={SOLO_EN_GRANDE}>Ampliar</span>
+                <span>Ampliar</span>
               </Boton>
 
               {pieza.vueltas > 1 && (
@@ -543,7 +537,9 @@ export function ResumenDeTrabajo({
                   onClick={() => setComparando(comparandoEsta ? null : pieza.id)}
                 >
                   <IconoComparar />
-                  <span className={SOLO_EN_GRANDE}>
+                  {/* Corto en el teléfono, para que los tres entren en un renglón. */}
+                  <span className="sm:hidden">{comparandoEsta ? "Última" : "Comparar"}</span>
+                  <span className="hidden sm:inline">
                     {comparandoEsta ? "Solo la última" : `Comparar v${vueltaAnterior}`}
                   </span>
                 </Boton>
@@ -611,7 +607,7 @@ export function ResumenDeTrabajo({
                   onClick={() => setConfigurando(pieza.id)}
                 >
                   <IconoConfig />
-                  <span className={SOLO_EN_GRANDE}>Configurar</span>
+                  <span>Configurar</span>
                 </Boton>
               </div>
             </footer>
@@ -677,7 +673,7 @@ function Ficha({
       {/* Los rótulos llevan el nombre del archivo y no «v1» a secas: comparar
           dos imágenes parecidas sin saber cuál archivo es cuál es la mitad de
           la comparación. */}
-      <div className={`grid gap-1 self-start ${aLaPar ? "grid-cols-2" : ""}`}>
+      <div className={`grid gap-1 self-start ${aLaPar ? "sm:grid-cols-2" : ""}`}>
         {aLaPar && (
           <Vuelta
             archivo={anterior}
@@ -1015,20 +1011,22 @@ function Vuelta({
       // encabezado y la barra de abajo no entraban juntos en la ventana: había
       // que desplazar para llegar a los botones. Con las esquinas de campo,
       // como las tarjetas de al lado.
-      className="relative block h-[32dvh] w-full overflow-hidden rounded-campo border border-linea bg-hueco
+      className="flex h-[32dvh] w-full flex-col overflow-hidden rounded-campo border border-linea bg-hueco
                  transition-colors hover:border-tinta sm:h-[38dvh] lg:h-[52dvh]"
     >
-      <Miniatura
-        src={urlDeMiniatura(archivo, 800, modificado)}
-        alt={nombre}
-        nombre={nombre}
-        className="absolute inset-0 h-full w-full object-contain p-1"
-      />
       {rotulo && (
-        <span className="absolute left-0 right-0 top-0 truncate bg-tinta px-1.5 py-0.5 text-micro font-extrabold tracking-wider text-lienzo">
+        <span className="shrink-0 truncate bg-tinta px-1.5 py-0.5 text-micro font-extrabold tracking-wider text-lienzo">
           {rotulo}
         </span>
       )}
+      <span className="relative min-h-0 flex-1">
+        <Miniatura
+          src={urlDeMiniatura(archivo, 800, modificado)}
+          alt={nombre}
+          nombre={nombre}
+          className="absolute inset-0 h-full w-full object-contain p-1"
+        />
+      </span>
     </a>
   );
 }

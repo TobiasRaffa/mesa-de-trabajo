@@ -157,9 +157,11 @@ export function BarraLateral({
         {abajo.length > 0 && (
           <Secciones cuales={abajo} actual={actual} etiqueta="Administración" />
         )}
+        {/* La raya de arriba solo si hay secciones encima: sin ellas, la del
+            bloque y esta quedaban una pegada a la otra. */}
         <Salir
           quien={quien}
-          className="mt-4 flex items-center gap-2 border-t border-lienzo/15 pt-4"
+          className={`flex items-center gap-2 ${abajo.length > 0 ? "mt-4 border-t border-lienzo/15 pt-4" : ""}`}
         />
       </div>
     </aside>
@@ -181,8 +183,8 @@ function Salir({ quien, className }: { quien: string | null; className: string }
       </span>
       <button
         type="submit"
-        className="shrink-0 font-mono text-micro font-bold uppercase tracking-widest
-                   text-lienzo/60 transition-colors hover:text-lienzo"
+        className="min-h-toque shrink-0 px-2 font-mono text-micro font-bold uppercase tracking-widest
+                   text-lienzo/60 transition-colors hover:text-lienzo lg:-mr-2"
       >
         Salir
       </button>
@@ -214,7 +216,7 @@ function Secciones({
           `overflow-x-auto`, la última etiqueta quedaba cortada por la mitad
           —«Notificacion…»— y había que arrastrar una fila para descubrir que
           había algo más. Cuatro palabras cortas entran en dos renglones. */}
-      <ul className="flex flex-wrap gap-2 lg:flex-col lg:flex-nowrap lg:gap-0">
+      <ul className="flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap lg:gap-0">
         {cuales.map((seccion) => {
           const Icono = ICONO_DE[seccion];
           return (
@@ -234,7 +236,7 @@ function Secciones({
                               : "border-transparent text-lienzo/70 hover:bg-lienzo/5 hover:text-lienzo"
                           }`}
             >
-              <Icono className="mr-2 lg:mr-3" />
+              <Icono className="mr-3 hidden lg:inline" />
               {NOMBRE_DE_SECCION[seccion]}
               {seccion === "notificaciones" && contador}
               <Yendo />

@@ -115,7 +115,7 @@ export function HistoriaDePiezas({ piezas }: { piezas: PiezaConHistoria[] }) {
               <ol className="mt-3 flex flex-col gap-1">
                 {/* Lo último arriba: es lo que se viene a mirar. */}
                 {[...pieza.historia].reverse().map((hito) => (
-                  <li key={hito.id} className="flex flex-wrap gap-x-2 text-menudo">
+                  <li key={hito.id} className="flex flex-wrap gap-x-2 border-b border-linea-tenue py-1.5 text-menudo last:border-b-0">
                     <span className="cifras shrink-0 text-apagado">
                       {enPalabras(hito.cuando)}
                     </span>

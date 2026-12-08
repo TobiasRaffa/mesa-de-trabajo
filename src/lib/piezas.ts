@@ -881,6 +881,7 @@ export async function piezasDeLaCarpeta(carpetaId: string): Promise<ArchivoDrive
           mimeType: datos.mimeType,
           thumbnailLink: datos.thumbnailLink,
           modifiedTime: datos.modifiedTime,
+          createdTime: datos.createdTime,
           webViewLink: datos.webViewLink,
         };
       } catch (error) {

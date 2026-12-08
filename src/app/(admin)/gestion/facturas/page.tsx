@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 const enPalabras = (iso: string | undefined) => (iso ? enPalabrasConAnio(iso) : "");
 
 const A_DRIVE =
-  "inline-flex items-center gap-1.5 text-micro font-extrabold uppercase tracking-wider " +
+  "inline-flex min-h-toque items-center gap-1.5 text-micro font-extrabold uppercase tracking-wider " +
   "text-apagado transition-colors hover:text-tinta";
 
 export default async function Facturas() {

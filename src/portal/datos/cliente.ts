@@ -481,14 +481,13 @@ export async function portalDelCliente(
             enlaceDrive: siDrive(v.archivo.webViewLink),
             // La vuelta entregada lleva **la fecha de la entrega**, que es la
             // misma con la que corre el plazo y la del mensaje que recibió el
-            // cliente. La de Drive es cuándo se tocó el archivo, que puede ser
-            // semanas antes. Para las anteriores no hay otra, así que queda.
+            // cliente. Para las anteriores, cuándo se subió el archivo a
+            // Drive: **no cuándo se tocó por última vez**. Con esa, una V4
+            // retocada después figuraba entregada más tarde que la V6.
             entregadaEl:
               v.numero === guardado.versionEntregada && guardado.entregadaEl
                 ? new Date(guardado.entregadaEl)
-                : v.archivo.modifiedTime
-                  ? new Date(v.archivo.modifiedTime)
-                  : new Date(),
+                : new Date(v.archivo.createdTime ?? v.archivo.modifiedTime ?? Date.now()),
           }));
           const ultima = versiones[versiones.length - 1];
 

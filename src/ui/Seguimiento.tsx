@@ -153,7 +153,7 @@ export function Seguimiento({
           exacto en que lo cruzaba. Y «ronda» no es una palabra de esta
           aplicación: en todas las demás pantallas se llama «vuelta». */}
       {!aprobada && !esperandoExtra && quedan > 0 && (
-        <span className="text-menudo font-semibold text-apagado">
+        <span className="rounded-full bg-hueco px-2.5 py-0.5 text-micro font-bold text-tinta-suave">
           {quedan === 1
             ? "te queda 1 pedido de cambios"
             : `te quedan ${quedan} pedidos de cambios`}

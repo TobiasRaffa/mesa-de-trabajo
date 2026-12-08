@@ -510,7 +510,7 @@ function Revision({
                          lg:inline-flex"
             >
               <IconoDrive />
-              Ver carpeta en Drive
+              Ver todo en Drive
             </a>
           )}
         </div>
@@ -585,113 +585,6 @@ function Revision({
         )}
 
       </aside>
-
-      {/* ==================== 3. Lo que se puede hacer ===================== */}
-      {/*
-        Al pie de la columna en pantalla grande —son el final del recorrido, no
-        el principio— y **pegadas abajo en el teléfono**, que es donde está el
-        pulgar y donde no le roban lugar a lo que hay que mirar.
-      */}
-      <div
-        className="order-3 sticky bottom-0 z-10 flex flex-col gap-2 border-t border-lienzo/15
-                   bg-tinta px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 text-lienzo
-                   lg:static lg:col-start-1 lg:row-start-2 lg:border-t-0 lg:p-6 lg:pt-0"
-      >
-          {/* Cuántas esperan al cliente, en el color de la marca. Es la
-              respuesta a lo primero que se pregunta al entrar.
-
-              **En el teléfono va arriba, con el trabajo.** Esta barra está
-              pegada abajo, donde está el pulgar, y ahí solo tiene que haber
-              lo que se puede hacer: el cartel es información, no una acción, y
-              entre él y los tres botones se comían casi un tercio de la
-              pantalla antes de mostrar una sola pieza. */}
-          <p
-            className={`mb-2 hidden items-baseline gap-2 border-l-4 py-1 pl-3 lg:flex ${
-              enTuCancha.length > 0 ? "border-lima text-lienzo" : "border-lienzo/20 text-lienzo/60"
-            }`}
-          >
-            {enTuCancha.length > 0 ? (
-              <>
-                <span className="cifras text-guia font-extrabold leading-none">
-                  {enTuCancha.length}
-                </span>{" "}
-                <span className="text-menudo font-semibold">
-                  {enTuCancha.length === 1 ? "pieza para revisar" : "piezas para revisar"}
-                </span>
-              </>
-            ) : (
-              <span className="text-menudo font-semibold">Nada pendiente</span>
-            )}
-          </p>
-        {/* **Aparece cuando hay algo para mandar, y si no, no está.** Estaba
-            siempre, apagado: el elemento más grande y más verde de la pantalla,
-            inservible, justo debajo de un cartel que dice «Nada pendiente de tu
-            lado». Un botón principal que no se puede apretar no es una ayuda,
-            es una pregunta sin respuesta —«¿me falta algo?»— y encima corre
-            hacia abajo lo que sí hay que mirar. */}
-        {paraEnviar.length > 0 && (
-          <Boton
-            variante="principal"
-            ancho
-            onClick={() => setConfirmando({})}
-            disabled={ocupada !== null}
-          >
-            <IconoEnviar />
-            Enviar revisión
-          </Boton>
-        )}
-
-          {/* Los dos de apoyo, en un renglón compacto abajo: en la columna de
-              pantalla grande siguen uno debajo del otro. */}
-          <div className="flex gap-2 lg:flex-col">
-          <button
-            type="button"
-            onClick={chat.abrir}
-            className="inline-flex min-h-toque min-w-0 flex-1 items-center justify-center gap-2 rounded-full border-2
-                       border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
-                       transition-colors hover:bg-lienzo/10 lg:px-5"
-          >
-            <IconoMensaje />
-            {/* En el teléfono, la palabra sola: dos botones de apoyo en un
-                renglón de 375 píxeles no entran con la frase entera. */}
-            <span className="truncate">
-              Hablar<span className="hidden sm:inline"> con el equipo</span>
-            </span>
-            {/* Lo que falta leer, no cuántos hay. Un número que dice «14» para
-                siempre no dice nada; el que importa baja a cero al abrir. */}
-            {chat.sinLeer > 0 && (
-              <span className="rounded-full bg-lima px-2 font-mono text-micro font-bold text-tinta">
-                {chat.sinLeer}
-              </span>
-            )}
-          </button>
-
-          {/* Apagado hasta que haya algo aprobado, **y diciendo por qué**. Un
-              botón gris sin explicación se lee como una falla de la página: el
-              cliente prueba, no pasa nada, y no tiene forma de saber si le
-              falta hacer algo o si está roto. */}
-          {/* **No está hasta que hay algo para descargar.** Estaba siempre,
-              apagado, con el motivo escondido en un `title` que en el teléfono
-              no existe: el cliente tocaba, no pasaba nada, y no tenía forma de
-              saber si le faltaba hacer algo o si la página estaba rota. Es el
-              mismo razonamiento que ya se había aplicado seis líneas más
-              arriba con «Enviar revisión». */}
-          {aprobadas.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setDescargas(true)}
-              className="inline-flex min-h-toque min-w-0 flex-1 items-center justify-center gap-2 rounded-full border-2
-                         border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
-                         transition-colors hover:bg-lienzo/10 lg:px-5"
-            >
-              <IconoDescargar />
-              <span className="truncate">
-                Descargar<span className="hidden sm:inline"> lo aprobado</span>
-              </span>
-            </button>
-          )}
-          </div>
-      </div>
 
       {/* ============================ El trabajo ========================== */}
       {/* ========================= 2. El trabajo ========================== */}
@@ -869,7 +762,7 @@ function Revision({
                   <button
                     type="button"
                     onClick={() => abrirPieza(pieza.id)}
-                    className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left transition-colors hover:bg-hueco/60"
+                    className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left transition-colors hover:bg-lienzo"
                   >
                     <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-campo bg-tinta">
                       <Miniatura
@@ -942,7 +835,7 @@ function Revision({
                       target="_blank"
                       rel="noreferrer noopener"
                       title={`Abrir ${pieza.nombre} en Drive`}
-                      className="grid size-toque shrink-0 place-items-center text-apagado
+                      className="grid size-toque shrink-0 place-items-center rounded-full text-apagado
                                  transition-colors hover:bg-hueco hover:text-tinta"
                     >
                       <IconoDrive />
@@ -960,6 +853,117 @@ function Revision({
         </div>
 
       </main>
+
+      {/* **Después del trabajo en el orden de lectura.** Iba antes, y como en el
+          teléfono queda pegada abajo, el primer Tab caía en «Enviar revisión»
+          antes que en la carpeta y las piezas. Dónde se dibuja lo deciden
+          `order-3` y la grilla, no el orden acá. */}
+      {/* ==================== 3. Lo que se puede hacer ===================== */}
+      {/*
+        Al pie de la columna en pantalla grande —son el final del recorrido, no
+        el principio— y **pegadas abajo en el teléfono**, que es donde está el
+        pulgar y donde no le roban lugar a lo que hay que mirar.
+      */}
+      <div
+        className="order-3 sticky bottom-0 z-10 flex flex-col gap-2 border-t border-lienzo/15
+                   bg-tinta px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 text-lienzo
+                   lg:static lg:col-start-1 lg:row-start-2 lg:border-t-0 lg:p-6 lg:pt-0"
+      >
+          {/* Cuántas esperan al cliente, en el color de la marca. Es la
+              respuesta a lo primero que se pregunta al entrar.
+
+              **En el teléfono va arriba, con el trabajo.** Esta barra está
+              pegada abajo, donde está el pulgar, y ahí solo tiene que haber
+              lo que se puede hacer: el cartel es información, no una acción, y
+              entre él y los tres botones se comían casi un tercio de la
+              pantalla antes de mostrar una sola pieza. */}
+          <p
+            className={`mb-2 hidden items-baseline gap-2 border-l-4 py-1 pl-3 lg:flex ${
+              enTuCancha.length > 0 ? "border-lima text-lienzo" : "border-lienzo/20 text-lienzo/60"
+            }`}
+          >
+            {enTuCancha.length > 0 ? (
+              <>
+                <span className="cifras text-guia font-extrabold leading-none">
+                  {enTuCancha.length}
+                </span>{" "}
+                <span className="text-menudo font-semibold">
+                  {enTuCancha.length === 1 ? "pieza para revisar" : "piezas para revisar"}
+                </span>
+              </>
+            ) : (
+              <span className="text-menudo font-semibold">Nada pendiente</span>
+            )}
+          </p>
+        {/* **Aparece cuando hay algo para mandar, y si no, no está.** Estaba
+            siempre, apagado: el elemento más grande y más verde de la pantalla,
+            inservible, justo debajo de un cartel que dice «Nada pendiente de tu
+            lado». Un botón principal que no se puede apretar no es una ayuda,
+            es una pregunta sin respuesta —«¿me falta algo?»— y encima corre
+            hacia abajo lo que sí hay que mirar. */}
+        {paraEnviar.length > 0 && (
+          <Boton
+            variante="principal"
+            ancho
+            onClick={() => setConfirmando({})}
+            disabled={ocupada !== null}
+          >
+            <IconoEnviar />
+            Enviar revisión
+          </Boton>
+        )}
+
+          {/* Los dos de apoyo, en un renglón compacto abajo: en la columna de
+              pantalla grande siguen uno debajo del otro. */}
+          <div className="flex gap-2 lg:flex-col">
+          <button
+            type="button"
+            onClick={chat.abrir}
+            className="inline-flex min-h-toque min-w-0 flex-1 items-center justify-center gap-2 rounded-full border-2
+                       border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
+                       transition-colors hover:bg-lienzo/10 lg:px-5"
+          >
+            <IconoMensaje />
+            {/* En el teléfono, la palabra sola: dos botones de apoyo en un
+                renglón de 375 píxeles no entran con la frase entera. */}
+            <span className="truncate">
+              Hablar<span className="hidden sm:inline"> con el equipo</span>
+            </span>
+            {/* Lo que falta leer, no cuántos hay. Un número que dice «14» para
+                siempre no dice nada; el que importa baja a cero al abrir. */}
+            {chat.sinLeer > 0 && (
+              <span className="rounded-full bg-lima px-2 font-mono text-micro font-bold text-tinta">
+                {chat.sinLeer}
+              </span>
+            )}
+          </button>
+
+          {/* Apagado hasta que haya algo aprobado, **y diciendo por qué**. Un
+              botón gris sin explicación se lee como una falla de la página: el
+              cliente prueba, no pasa nada, y no tiene forma de saber si le
+              falta hacer algo o si está roto. */}
+          {/* **No está hasta que hay algo para descargar.** Estaba siempre,
+              apagado, con el motivo escondido en un `title` que en el teléfono
+              no existe: el cliente tocaba, no pasaba nada, y no tenía forma de
+              saber si le faltaba hacer algo o si la página estaba rota. Es el
+              mismo razonamiento que ya se había aplicado seis líneas más
+              arriba con «Enviar revisión». */}
+          {aprobadas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setDescargas(true)}
+              className="inline-flex min-h-toque min-w-0 flex-1 items-center justify-center gap-2 rounded-full border-2
+                         border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
+                         transition-colors hover:bg-lienzo/10 lg:px-5"
+            >
+              <IconoDescargar />
+              <span className="truncate">
+                Descargar<span className="hidden sm:inline"> lo aprobado</span>
+              </span>
+            </button>
+          )}
+          </div>
+      </div>
 
       {/* ============================ Ventanas =========================== */}
       {piezaAbierta && (
@@ -1108,12 +1112,14 @@ function Firma({
       bajada={pieza}
       onCerrar={onVolver}
       pie={
-        <div className="flex flex-col gap-3 sm:flex-row-reverse">
-          <Boton ancho onClick={aprobar}>
-            Sí, aprobar
-          </Boton>
+        // «Volver» primero en el orden del Tab, que es el orden en que se
+        // ven en pantalla grande; en el teléfono «Sí» queda arriba igual.
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
           <Boton variante="contorno" ancho onClick={onVolver}>
             Volver
+          </Boton>
+          <Boton ancho onClick={aprobar}>
+            Sí, aprobar
           </Boton>
         </div>
       }
@@ -1246,13 +1252,13 @@ function Confirmacion({
       bajada={proyecto}
       onCerrar={onVolver}
       pie={
-        <div className="flex flex-col gap-3 sm:flex-row-reverse">
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
+          <Boton variante="contorno" ancho onClick={onVolver}>
+            Volver
+          </Boton>
           <Boton ancho onClick={onEnviar}>
             <IconoEnviar />
             Sí, enviar
-          </Boton>
-          <Boton variante="contorno" ancho onClick={onVolver}>
-            Volver
           </Boton>
         </div>
       }

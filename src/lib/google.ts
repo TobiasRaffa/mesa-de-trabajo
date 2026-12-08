@@ -239,6 +239,8 @@ export type ArchivoDrive = {
   size?: string;
   /** Cambia cuando el archivo se modifica. Sirve para invalidar caches. */
   modifiedTime?: string;
+  /** Cuándo se subió a Drive. No cambia aunque después lo toquen. */
+  createdTime?: string;
   thumbnailLink?: string;
   webViewLink?: string;
 };
@@ -280,7 +282,7 @@ export async function listarCarpeta(folderId: string): Promise<ArchivoDrive[]> {
 async function pedirListado(folderId: string): Promise<ArchivoDrive[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
   const fields = encodeURIComponent(
-    "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink)"
+    "nextPageToken,files(id,name,mimeType,size,modifiedTime,createdTime,thumbnailLink,webViewLink)"
   );
   const url = `${DRIVE}/files?q=${q}&fields=${fields}&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   return todasLasPaginas<ArchivoDrive>(url);
@@ -388,6 +390,7 @@ export type MetadatosArchivo = {
   parents?: string[];
   thumbnailLink?: string;
   modifiedTime?: string;
+  createdTime?: string;
   webViewLink?: string;
   /**
    * Si está en la papelera de Drive.
@@ -407,7 +410,7 @@ export async function metadatosArchivo(fileId: string): Promise<MetadatosArchivo
 
 async function pedirMetadatos(fileId: string): Promise<MetadatosArchivo> {
   const fields = encodeURIComponent(
-    "id,name,mimeType,parents,thumbnailLink,modifiedTime,webViewLink,trashed"
+    "id,name,mimeType,parents,thumbnailLink,modifiedTime,createdTime,webViewLink,trashed"
   );
   const url = `${DRIVE}/files/${encodeURIComponent(fileId)}?fields=${fields}&supportsAllDrives=true`;
 

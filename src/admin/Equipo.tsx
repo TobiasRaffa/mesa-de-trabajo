@@ -29,6 +29,7 @@ import {
   reiniciarClaveDePersona,
 } from "@/app/(admin)/gestion/acciones";
 import { Copiar } from "@/ui/Copiar";
+import { BOTON as BOTON_DEL_PANEL } from "@/admin/estilos";
 import { sinVaciar } from "@/ui/sinVaciar";
 import type { Persona } from "@/lib/equipo";
 import {
@@ -47,13 +48,21 @@ import {
 /** Un cliente, como lo necesita esta pantalla: para nombrarlo y tildarlo. */
 export type ClienteParaElegir = { id: string; nombre: string };
 
-const CAMPO =
-  "min-w-0 flex-1 basis-48 border border-linea bg-lienzo px-3 py-2 text-base sm:text-normal transition-colors " +
-  "placeholder:text-apagado focus:border-acento focus:outline-none";
+const CAMPO_SUELTO =
+  "border border-linea bg-lienzo px-3 py-2 text-base sm:text-normal transition-colors " +
+  "placeholder:text-apagado focus:border-acento";
 
-const BOTON =
-  "shrink-0 min-h-toque rounded-full border-2 border-tinta px-4 text-normal font-bold tracking-tight " +
-  "text-tinta transition-colors hover:bg-hueco disabled:opacity-40";
+const CAMPO = `min-w-0 flex-1 basis-48 ${CAMPO_SUELTO}`;
+
+/** Un campo con su nombre arriba, a la vista: un `aria-label` solo no lo ve nadie. */
+const ROTULO = "flex min-w-0 flex-1 basis-48 flex-col gap-1";
+const NOMBRE_DEL_CAMPO = "text-micro font-extrabold uppercase tracking-wider text-apagado";
+
+/**
+ * El mismo botón que el resto de Admin. Este tenía su propio tamaño: «Editar»
+ * medía 44 y «Ver», en la lista de al lado, 32.
+ */
+const BOTON = BOTON_DEL_PANEL;
 
 const MARCA = "mt-1 text-micro font-extrabold uppercase tracking-wider";
 
@@ -216,33 +225,34 @@ export function FilaDePersona({
         <input type="hidden" name="id" value={persona.id} />
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            name="nombre"
-            defaultValue={persona.nombre}
-            aria-label="Nombre"
-            required
-            minLength={2}
-            className={CAMPO}
-          />
-          <input
-            name="correo"
-            type="email"
-            defaultValue={persona.correo}
-            placeholder="correo"
-            aria-label="Correo"
-            required
-            className={CAMPO}
-          />
+          <label className={ROTULO}>
+            <span className={NOMBRE_DEL_CAMPO}>Nombre</span>
+            <input
+              name="nombre"
+              defaultValue={persona.nombre}
+              required
+              minLength={2}
+              className={CAMPO_SUELTO}
+            />
+          </label>
+          <label className={ROTULO}>
+            <span className={NOMBRE_DEL_CAMPO}>Correo</span>
+            <input
+              name="correo"
+              type="email"
+              defaultValue={persona.correo}
+              required
+              className={CAMPO_SUELTO}
+            />
+          </label>
           {/* Cómo la muestra Google cuando comenta encima de un archivo. Es lo
               que hace que sus notas en Drive no entren a la lista de cambios
               del cliente. Vacío se usa el nombre de acá al lado. */}
-          <input
-            name="enDrive"
-            defaultValue={persona.enDrive ?? ""}
-            aria-label="Cómo aparece en Drive"
-            className={CAMPO}
-          />
-          <label className="flex items-center gap-2 text-menudo font-semibold">
+          <label className={ROTULO}>
+            <span className={NOMBRE_DEL_CAMPO}>Cómo aparece en Drive</span>
+            <input name="enDrive" defaultValue={persona.enDrive ?? ""} className={CAMPO_SUELTO} />
+          </label>
+          <label className="flex items-center gap-2 self-end pb-2 text-menudo font-semibold">
             <input
               type="checkbox"
               name="avisaDeTodo"
@@ -441,7 +451,7 @@ function CamposDeAcceso({
             name="rol"
             value={rol}
             onChange={(e) => setRol(e.target.value as Rol)}
-            className="border border-linea bg-lienzo px-2 py-2 text-normal"
+            className={`h-[2.6rem] ${CAMPO_SUELTO}`}
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -651,12 +661,13 @@ function ADarloAMano({ aMano }: { aMano: { codigo: string; porque: string } }) {
         {aMano.porque} Pasale este código a mano:
       </span>
       {aMano.codigo ? (
-        <>
+        // Juntos: si no entran en el renglón, bajan los dos y no «Copiar» solo.
+        <span className="inline-flex items-center gap-2 whitespace-nowrap">
           <span className="cifras bg-lienzo px-2 py-0.5 font-bold tracking-wide">
             {aMano.codigo}
           </span>
           <Copiar texto={aMano.codigo} />
-        </>
+        </span>
       ) : null}
     </span>
   );
@@ -718,19 +729,21 @@ export function SumarPersona({ clientes }: { clientes: ClienteParaElegir[] }) {
             required
             className={CAMPO}
           />
-          <select
-            name="rol"
-            value={rol}
-            onChange={(e) => setRol(e.target.value as Rol)}
-            aria-label="Rol"
-            className="border border-linea bg-lienzo px-2 py-2 text-normal"
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {NOMBRE_DE_ROL[r]}
-              </option>
-            ))}
-          </select>
+          <label className="flex items-center gap-2 text-menudo font-semibold">
+            Rol
+            <select
+              name="rol"
+              value={rol}
+              onChange={(e) => setRol(e.target.value as Rol)}
+              className={`h-[2.6rem] ${CAMPO_SUELTO}`}
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {NOMBRE_DE_ROL[r]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         {/* **Personalizado: las secciones se eligen acá, para esta persona.**

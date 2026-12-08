@@ -481,7 +481,7 @@ export function ArbolDeClientes({
             placeholder="Buscar"
             aria-label="Buscar en el árbol"
             className="min-h-toque w-full max-w-sm border-2 border-tinta bg-lienzo px-3 text-normal
-                       placeholder:text-apagado focus:border-acento focus:outline-none"
+                       placeholder:text-apagado focus:border-acento"
           />
           {busqueda && (
             <span className="text-menudo text-apagado">
@@ -772,7 +772,11 @@ function Adentro({
     contenido.archivos.length === 0 &&
     contenido.pendientes.length === 0
   ) {
-    return <p className="px-4 py-3 text-menudo text-apagado">{vacio}</p>;
+    return (
+      <p className="py-3 pr-4 text-menudo text-apagado" style={{ paddingLeft: nivel * SANGRIA + 44 }}>
+        {vacio}
+      </p>
+    );
   }
   if (carpetas.length === 0 && archivos.length === 0 && pendientes.length === 0) {
     return <p className="px-4 py-3 text-menudo text-apagado">Nada acá se llama así.</p>;

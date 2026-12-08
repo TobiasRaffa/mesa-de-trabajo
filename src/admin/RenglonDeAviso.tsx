@@ -117,13 +117,13 @@ export function RenglonDeAviso({
           className="h-2 w-2 shrink-0 self-center rounded-full bg-acento"
         />
       )}
-      <span className="cifras shrink-0 font-mono text-micro text-apagado">
+      <span className="cifras shrink-0 font-mono text-micro text-apagado sm:min-w-24">
         {soloLaHora ? enPalabrasSoloLaHora(aviso.cuando) : enPalabrasLaFecha(aviso.cuando)}
       </span>
       <Link
         href={aDondeLleva(aviso)}
         onClick={alIr}
-        className={`min-w-0 flex-1 text-normal underline-offset-4 hover:underline ${
+        className={`min-w-[min(100%,14rem)] flex-1 text-normal underline-offset-4 hover:underline ${
           PIDE_ALGO.has(aviso.clase) ? "font-semibold text-acento" : ""
         }`}
       >

@@ -16,7 +16,7 @@
 // hay que buscarla moviendo la pantalla, la ventana falló. Por eso la imagen
 // se mide contra el alto de la pantalla y no contra su propia proporción.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { puedeEscribirCambios, type Evento, type Pieza } from "@/dominio/pieza";
 import { Boton, BotonEnlace } from "@/ui/Boton";
 import { ControlDeVentana, EncabezadoDeVentana } from "@/ui/EncabezadoDeVentana";
@@ -410,7 +410,7 @@ export function RevisarPieza({
                               {cambio.texto}
                             </p>
                             {sePuedeTocar && escribiendo === null && (
-                              <span className="flex shrink-0 gap-1">
+                              <span className="-mt-2.5 flex shrink-0 gap-1">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -679,8 +679,16 @@ function CampoDeCambio({
   onGuardar: () => void;
   onCancelar: () => void;
 }) {
+  // **Se acomoda a la vista al abrirse.** En el teléfono el campo nuevo quedaba
+  // debajo del pie fijo, con «Guardar» y «Cancelar» tapados, y la ventana no
+  // se movía sola. El margen de abajo es el alto del pie.
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    caja.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={caja} className="flex scroll-mb-36 flex-col gap-2">
       {/* El tope lo respeta el campo y no solo el servidor: recortaba en
           silencio, así que quien pegaba un brief largo guardaba las primeras
           dos carillas y no se enteraba de que había perdido el resto. */}

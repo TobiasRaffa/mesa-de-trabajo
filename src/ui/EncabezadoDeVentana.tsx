@@ -56,7 +56,7 @@ export function EncabezadoDeVentana({
             teléfono no existe: «V2_banner_dia_del_padre_fin…» y nada más. */}
         <h2
           title={titulo}
-          className="line-clamp-2 text-titulo font-extrabold leading-tight tracking-tight sm:truncate"
+          className="line-clamp-2 text-titulo font-extrabold normal-case leading-tight tracking-tight sm:truncate"
         >
           {titulo}
         </h2>

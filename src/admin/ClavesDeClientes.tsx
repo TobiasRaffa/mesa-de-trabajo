@@ -23,7 +23,7 @@
 import { LARGO_MAXIMO_DEL_TAG, LARGO_MINIMO_DEL_TAG } from "@/dominio/claves";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { ponerTagDeCliente, verClaveDeCliente } from "@/app/(admin)/gestion/acciones";
-import { BOTON, CAMPO, ETIQUETA, TITULO } from "@/admin/estilos";
+import { BOTON, CAMPO, ETIQUETA } from "@/admin/estilos";
 
 export type ClienteConClave = {
   id: string;
@@ -112,9 +112,9 @@ function UnaClave({ cliente }: { cliente: ClienteConClave }) {
   }, [estadoTag]);
 
   return (
-    <li className="flex flex-col gap-2 border-b border-linea py-4">
+    <li className="flex flex-col gap-2 border-b border-linea px-4 py-4 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className={`${TITULO} min-w-0 flex-1`}>{cliente.nombre}</h3>
+        <h3 className="min-w-0 flex-1 font-bold tracking-tight">{cliente.nombre}</h3>
 
         {/* **Sin clave no entra nadie**, ni con el link correcto. Se dibujaba
             con `ETIQUETA` —gris menudo en mayúsculas—, el mismo estilo que usa
