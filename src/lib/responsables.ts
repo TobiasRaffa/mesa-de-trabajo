@@ -48,6 +48,18 @@ export async function ponerResponsable(
  * Igual que `mudarPlazo` y por lo mismo. «Nadie» (`null`) también se muda: es
  * una decisión que alguien tomó, no la falta de una.
  */
+/**
+ * Lo que llevaba una persona que se va del equipo vuelve a heredar.
+ *
+ * **Sin esto quedaban asignaciones a alguien que ya no existe.** El árbol decía
+ * «sin asignar» y los avisos de esas carpetas no le llegaban a nadie: la
+ * herencia se cortaba en una persona que no estaba. Al sacarla, cada carpeta o
+ * pieza que la tenía puesta vuelve a lo que corre arriba.
+ */
+export async function soltarResponsabilidadesDe(personaId: string): Promise<string[]> {
+  return almacen.quitarDondeVale(personaId);
+}
+
 export async function mudarResponsable(
   viejo: string,
   nuevo: string,

@@ -8,6 +8,7 @@ vi.mock("@/lib/google", () => ({
 }));
 vi.mock("@/lib/ajustes", () => ({ esCarpetaReservada: () => false }));
 vi.mock("@/lib/piezas", () => ({
+  destrabarExtras: vi.fn(async () => 0),
   EN_PALABRAS: {},
   piezasDeLaCarpeta: vi.fn(async () => []),
   archivosAnotadosDe: vi.fn(async () => ({})),

@@ -20,6 +20,7 @@
 // afuera a quien tenga la vieja. Un solo botón que hiciera las dos obligaría a
 // abrir un campo de edición cada vez que solo se quería mirar.
 
+import { LARGO_MAXIMO_DEL_TAG, LARGO_MINIMO_DEL_TAG } from "@/dominio/claves";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { ponerTagDeCliente, verClaveDeCliente } from "@/app/(admin)/gestion/acciones";
 import { BOTON, CAMPO, ETIQUETA, TITULO } from "@/admin/estilos";
@@ -196,8 +197,9 @@ function UnaClave({ cliente }: { cliente: ClienteConClave }) {
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            minLength={6}
-            placeholder="la clave nueva (seis letras o más)"
+            minLength={LARGO_MINIMO_DEL_TAG}
+            maxLength={LARGO_MAXIMO_DEL_TAG}
+            placeholder="la clave nueva"
             aria-label={`Clave nueva de ${cliente.nombre}`}
             className={`${CAMPO} min-w-44 flex-1`}
           />

@@ -15,7 +15,7 @@ export const TITULO =
 
 /** Un desplegable o un campo de texto. */
 export const CAMPO =
-  "h-8 border border-linea bg-lienzo px-2 text-menudo font-bold " +
+  "h-8 border border-linea bg-lienzo px-2 text-base font-bold sm:text-menudo " +
   "focus:border-acento focus:outline-none disabled:opacity-40";
 
 /** El botón que confirma un cambio. */

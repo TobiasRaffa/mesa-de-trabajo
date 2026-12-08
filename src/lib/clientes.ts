@@ -111,11 +111,21 @@ function clienteNuevo(): AjustesDeCliente {
   };
 }
 
+/**
+ * Si lo guardado es la ficha de un cliente.
+ *
+ * **Acepta también las fichas incompletas**, y se completan al leerlas. Exigía
+ * el token para reconocerla, y una ficha sin token se trataba como si no
+ * existiera: la siguiente vuelta la reemplazaba entera por una nueva, y el
+ * cliente perdía su clave, su teléfono y hasta el estar apagado. Ahora se le
+ * agrega lo que falta y se conserva lo que tenía.
+ */
 function esAjuste(v: unknown): v is AjustesDeCliente {
-  if (!v || typeof v !== "object") return false;
-  const x = v as Record<string, unknown>;
-  return typeof x.token === "string" && x.token.length > 0;
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
+
+/** Si la ficha tiene un token con el que se pueda entrar. */
+const tieneToken = (v: { token?: unknown }) => typeof v.token === "string" && v.token.length > 0;
 
 // Recordada por pedido: la lista de clientes la pide cada puerta, cada cerrojo
 // de alcance y cada pantalla, varias veces por clic. Escribir la olvida sola
@@ -130,8 +140,13 @@ async function leerGuardado(): Promise<Record<string, AjustesDeCliente>> {
   const todo = await almacen.todo();
   const salida: Record<string, AjustesDeCliente> = {};
   for (const [id, v] of Object.entries(todo)) {
+    // Sin token todavía no se puede entrar: la completa `todosLosClientes`.
+    if (!tieneToken(v)) continue;
     salida[id] = {
-      habilitado: typeof v.habilitado === "boolean" ? v.habilitado : true,
+      // Sin el campo es una ficha de antes de que existiera, y entonces todos
+      // estaban habilitados. Con un valor que no se entiende, apagado: ante la
+      // duda, el portal no se abre.
+      habilitado: v.habilitado === undefined ? true : v.habilitado === true,
       token: v.token,
       tag: typeof v.tag === "string" ? v.tag : "",
       verEnDrive: v.verEnDrive === true,
@@ -172,7 +187,11 @@ export async function todosLosClientes(): Promise<Cliente[]> {
   // el que este pedido acababa de inventar.
   await Promise.all(
     nuevas.map(async (carpeta) => {
-      const quedo = await almacen.cambiar(carpeta.id, (habia) => habia ?? clienteNuevo());
+      // Se completa lo que falte y se conserva lo que había: una ficha sin
+      // token no es una ficha vacía.
+      const quedo = await almacen.cambiar(carpeta.id, (habia) =>
+        habia && tieneToken(habia) ? habia : { ...clienteNuevo(), ...habia, token: nuevoToken() }
+      );
       if (quedo) guardado[carpeta.id] = quedo;
     })
   );
@@ -213,7 +232,13 @@ async function cambiar(id: string, parche: Partial<AjustesDeCliente>): Promise<v
   // el medio entra cualquier otra escritura: poner el tag mientras otra
   // persona apaga el cliente hacía que uno de los dos cambios desapareciera
   // sin error y sin rastro.
-  await almacen.cambiar(id, (habia) => ({ ...(habia ?? clienteNuevo()), ...parche }));
+  await almacen.cambiar(id, (habia) => ({
+    ...clienteNuevo(),
+    ...habia,
+    // Si la ficha no tenía token, se le pone uno; si tenía, se conserva.
+    token: habia && tieneToken(habia) ? habia.token : nuevoToken(),
+    ...parche,
+  }));
 }
 
 /**
@@ -246,7 +271,7 @@ export async function ponerVueltas(
 
 /** Le pone o le cambia el tag a un cliente. */
 export async function ponerTag(id: string, tag: string): Promise<void> {
-  await cambiar(id, { tag: tag.trim().slice(0, 60), tagDesde: Date.now() });
+  await cambiar(id, { tag: tag.trim(), tagDesde: Date.now() });
 }
 
 /**

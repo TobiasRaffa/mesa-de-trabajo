@@ -413,8 +413,26 @@ async function pedirMetadatos(fileId: string): Promise<MetadatosArchivo> {
 
   const r = await aDrive(url);
   const data = await r.json();
-  if (!r.ok) throw new Error("Drive: " + (data.error?.message ?? "no encontré el archivo"));
+  if (!r.ok) {
+    const error = new Error("Drive: " + (data.error?.message ?? "no encontré el archivo"));
+    // El código viaja con el error: «no está» y «no contestó» piden cosas
+    // distintas a quien pregunta (ver `esQueNoEsta`).
+    (error as Error & { estado?: number }).estado = r.status;
+    throw error;
+  }
   return data;
+}
+
+/**
+ * Si un error de Drive dice que el archivo no existe (o ya no es nuestro).
+ *
+ * **No es lo mismo que «Drive no contestó».** Tratar los dos igual hacía que un
+ * tropiezo de la red escondiera piezas de una carpeta sin decir nada: la
+ * persona salía a buscar un archivo que nunca se había ido.
+ */
+export function esQueNoEsta(error: unknown): boolean {
+  const estado = (error as { estado?: unknown })?.estado;
+  return estado === 404 || estado === 403;
 }
 
 /**

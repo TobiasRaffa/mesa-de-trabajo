@@ -70,6 +70,10 @@ vi.mock("@/lib/sesion", () => ({
   contrasenaDeQuienEsta: vi.fn(async () => true),
 }));
 vi.mock("@/admin/datos/clientes", () => ({
+  // Las carpetas de estas pruebas son de trabajo: ninguna cuelga de «Facturas».
+  clienteDeMiCarpetaDeTrabajo: vi.fn(async () => CLIENTE),
+  esCarpetaDeTrabajoMia: vi.fn(async () => true),
+  esDeFacturasDe: vi.fn(async () => false),
   esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   puedoAbrirLaCarpeta: vi.fn(async () => true),
@@ -244,6 +248,23 @@ describe("una pieza de punta a punta", () => {
       motivo: "No hay nada sin entregar en esta carpeta.",
     });
     expect(guardada().versionEntregada).toBe(1);
+  });
+
+  it("entregar sin nada nuevo no toca los plazos de lo que hay adentro", async () => {
+    drive.subir(CARPETA, "f-v1", "stickers.jpg");
+    await gestion.entregarCarpeta(CARPETA);
+    // La pieza tiene su propio plazo de 2 días.
+    expect((await gestion.guardarDiasDeRevision("archivo", PIEZA, 2, CARPETA)).ok).toBe(true);
+
+    // Entregar la carpeta con 7 días cuando no hay nada nuevo: no entrega nada,
+    // y tampoco puede borrarle a la pieza su plazo (poner el de la carpeta deja
+    // heredando a todo lo de adentro).
+    expect(await gestion.entregarCarpeta(CARPETA, undefined, 7)).toEqual({
+      ok: false,
+      motivo: "No hay nada sin entregar en esta carpeta.",
+    });
+    const { plazosDe } = await import("@/lib/plazos");
+    expect((await plazosDe([PIEZA]))[PIEZA], "Se borró el plazo de la pieza").toBe(2);
   });
 
   it("si el archivo entregado desaparece de Drive, la agencia se entera", async () => {

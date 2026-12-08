@@ -920,12 +920,19 @@ function FilaCarpeta({
         }
         drive={<EnDrive href={carpeta.enlaceDrive} que="la carpeta" />}
         config={
-          <BotonDeConfig
-            abierta={config}
-            onTocar={() => alternarConfig(carpeta.id)}
-            que={carpeta.nombre}
-            de={carpeta.id}
-          />
+          // «Facturas» no tiene nada para configurar: el cliente no la ve
+          // nunca. Un engranaje que abre un panel vacío parece roto; en su
+          // lugar va el hueco, para que la columna no se corra.
+          carpeta.deFacturas ? (
+            <Hueco />
+          ) : (
+            <BotonDeConfig
+              abierta={config}
+              onTocar={() => alternarConfig(carpeta.id)}
+              que={carpeta.nombre}
+              de={carpeta.id}
+            />
+          )
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -1138,11 +1145,7 @@ function ConfiguracionDeReservada({
         />
       )}
 
-      {/* **Lo que le falta al panel, no lo que ya está en la fila.** Era un
-          «Abrirla en Drive» que repetía exactamente el botón de Drive de la
-          fila de al lado: se tocaba el engranaje esperando algo que
-          configurar y salía el mismo botón de nuevo. Lo que hacía falta era
-          la frase que explica por qué acá no hay nada que configurar. */}
+
     </div>
   );
 }

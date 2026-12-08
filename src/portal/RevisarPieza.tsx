@@ -346,6 +346,7 @@ export function RevisarPieza({
                 rondasIncluidas={pieza.rondasIncluidas}
                 rondasExtra={pieza.rondasExtra}
                 aprobada={pieza.estado === "final"}
+                esperandoExtra={pieza.estado === "extra_pedida"}
               />
 
               {pieza.enviada && (
@@ -690,7 +691,7 @@ function CampoDeCambio({
         maxLength={LARGO_MAXIMO}
         rows={3}
         autoFocus
-        className="w-full resize-y border border-linea bg-lienzo p-3 text-normal
+        className="w-full resize-y border border-linea bg-lienzo p-3 text-base sm:text-normal
                    transition-colors placeholder:text-apagado
                    focus:border-acento focus:outline-none focus:ring-4 focus:ring-acento-tenue"
       />

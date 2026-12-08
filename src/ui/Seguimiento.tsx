@@ -23,6 +23,14 @@
 
 type Props = {
   /**
+   * Pidió una revisión adicional y espera que la agencia la habilite.
+   *
+   * Ahí no se dice «te queda 1 pedido»: con las vueltas renegociadas hacia
+   * arriba la cuenta puede dar positiva, pero la pieza está trabada esperando
+   * a la agencia y el cliente no puede pedir nada.
+   */
+  esperandoExtra?: boolean;
+  /**
    * Los números de vuelta que hay, en orden: `[1, 2, 4, 5]`.
    *
    * **Son los del nombre del archivo, no un conteo.** Antes acá venía cuántas
@@ -84,6 +92,7 @@ export function Seguimiento({
   rondasExtra,
   aprobada,
   compacto = false,
+  esperandoExtra = false,
 }: Props) {
   const quedan = rondasIncluidas + rondasExtra - ronda;
   const actual = pasoActual(vueltas, ronda, rondasIncluidas, aprobada);
@@ -143,14 +152,14 @@ export function Seguimiento({
           ninguna: el cliente se enteraba de que había un límite en el momento
           exacto en que lo cruzaba. Y «ronda» no es una palabra de esta
           aplicación: en todas las demás pantallas se llama «vuelta». */}
-      {!aprobada && quedan > 0 && (
+      {!aprobada && !esperandoExtra && quedan > 0 && (
         <span className="text-menudo font-semibold text-apagado">
           {quedan === 1
             ? "te queda 1 pedido de cambios"
             : `te quedan ${quedan} pedidos de cambios`}
         </span>
       )}
-      {!aprobada && quedan <= 0 && (
+      {!aprobada && !esperandoExtra && quedan <= 0 && (
         <span className="border-l-4 border-espera-borde bg-espera-tenue px-2 py-0.5 text-micro font-bold text-espera">
           usaste {rondasIncluidas + rondasExtra}{" "}
           {rondasIncluidas + rondasExtra === 1 ? "vuelta incluida" : "vueltas incluidas"}

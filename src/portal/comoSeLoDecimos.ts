@@ -55,6 +55,8 @@ const COMO_SE_LO_DECIMOS: Record<string, string> = {
   // Estos dos no los ve el cliente —habilitar una revisión es de la agencia—
   // pero están por si alguna vez llegan: mejor una frase que un tecnicismo.
   "No hay ninguna revisión adicional pendiente de habilitar.": CAMBIO_MIENTRAS_MIRABA,
+  "La pieza no está esperando una revisión adicional que ya le corresponda.":
+    CAMBIO_MIENTRAS_MIRABA,
   "Esa acción no existe.": CAMBIO_MIENTRAS_MIRABA,
 };
 

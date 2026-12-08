@@ -57,7 +57,7 @@ export function EncabezadoDePagina({
           </h1>
           {bajada && <p className="mt-1.5 max-w-2xl text-menudo text-apagado">{bajada}</p>}
         </div>
-        {alLado && <div className="flex shrink-0 items-center gap-4">{alLado}</div>}
+        {alLado && <div className="ml-auto flex shrink-0 items-center gap-4">{alLado}</div>}
       </div>
 
       {acciones && <div className="mt-5 flex flex-wrap gap-2">{acciones}</div>}

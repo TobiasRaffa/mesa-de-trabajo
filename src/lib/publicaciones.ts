@@ -90,8 +90,11 @@ export async function mudarPublicacion(
 ): Promise<void> {
   const dia = await almacen.uno(viejo);
   if (dia === undefined) return;
-  await almacen.cambiar(nuevo, (actual) => (pisar ? dia : (actual ?? dia)));
-  await almacen.borrar(viejo);
+  // **En un solo paso, igual que el plazo y el responsable.** Era escribir el
+  // nuevo y después borrar el viejo: un corte en el medio dejaba la fecha en
+  // los dos, y la del nombre viejo quedaba para siempre sin pieza.
+  const yaTenia = pisar ? undefined : await almacen.uno(nuevo);
+  await almacen.guardarVarios({ [nuevo]: yaTenia ?? dia, [viejo]: undefined });
 }
 
 /**

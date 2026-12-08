@@ -23,7 +23,7 @@
 import { intentarYFrenar, olvidarErrores, type Limite } from "@/lib/frenos";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { documento } from "@/lib/almacen";
-import { ajustesDe, carpetasConLink } from "@/lib/ajustes";
+import { ajustesDe, carpetasConLink, esCarpetaDeFacturas } from "@/lib/ajustes";
 import { clientesHabilitados, type Cliente } from "@/lib/clientes";
 import { subcarpetasDe } from "@/lib/google";
 
@@ -58,31 +58,17 @@ async function secreto(): Promise<string> {
     return anotado;
   }
 
+  // **En un solo paso, y se usa el que quedó.** Con leer y después escribir,
+  // dos pedidos a la vez generaban cada uno el suyo y el último pisaba al
+  // primero: las galletas firmadas con el que se perdió dejaban de valer y esos
+  // clientes rebotaban a la puerta sin saber por qué.
   const nuevo = randomBytes(32).toString("base64url");
-  await guardado.escribir(nuevo);
-  enMemoria = nuevo;
-  return nuevo;
+  const quedo = await guardado.cambiar((actual) => actual || nuevo);
+  enMemoria = quedo;
+  return quedo;
 }
 
-/**
- * Deja un tag comparable: sin acentos, sin mayúsculas, sin espacios de más.
- *
- * Lo escribe una persona a mano, en un teléfono, probablemente apurada.
- * «Café Otoño», «cafe otono» y «  CAFÉ  OTOÑO » tienen que ser el mismo tag,
- * porque para quien lo escribe lo son.
- */
-export function normalizarTag(tag: string): string {
-  // El rango de acentos se arma desde un texto con escapes y no se escribe
-  // tal cual: escrito, es invisible en el fuente y cualquier herramienta que
-  // toque el archivo se lo puede comer sin que nada avise. Ya paso una vez.
-  const ACENTOS = new RegExp("[\u0300-\u036f]", "g");
-  return tag
-    .normalize("NFD")
-    .replace(ACENTOS, "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
+export { normalizarTag } from "@/dominio/claves";
 
 
 // ---------------------------------------------------------------------------
@@ -129,6 +115,11 @@ export async function puertaDe(token: string): Promise<Puerta | null> {
     if (suyas.status !== "fulfilled") continue;
     const carpeta = suyas.value.find((c) => c.id === carpetaId);
     if (carpeta) {
+      // **Un link nunca abre «Facturas».** El permiso de archivos reconoce la
+      // raíz antes de mirar si es la de facturas, así que un link a esa
+      // carpeta servía sus archivos. Ya no se puede generar uno; esto cierra
+      // también los que se hubieran generado antes.
+      if (esCarpetaDeFacturas(carpeta.name)) return null;
       return { tipo: "carpeta", cliente, carpetaId, carpetaNombre: carpeta.name };
     }
   }

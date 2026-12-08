@@ -5,6 +5,7 @@
 // visible —no puede filtrar lo que nunca le llegó—. Acá llega todo, porque de
 // eso se trata la pantalla: decidir qué se muestra.
 
+import { tagValido } from "@/dominio/claves";
 import {
   ajustesDe,
   ajustesDeVarias,
@@ -307,7 +308,7 @@ async function enGestion(
     const { tag, ...sinTag } = cliente;
     const comun = {
       ...sinTag,
-      tieneClave: tag.trim() !== "",
+      tieneClave: tagValido(tag),
       dias: propios[cliente.id] ?? DIAS_POR_OMISION,
       diasPropios: propios[cliente.id] !== undefined,
       responsable: quienes[cliente.id] ?? null,

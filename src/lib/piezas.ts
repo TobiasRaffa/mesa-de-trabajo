@@ -15,8 +15,8 @@
 
 import { randomUUID } from "node:crypto";
 import { coleccion } from "@/lib/almacen";
-import type { Estado } from "@/dominio/pieza";
-import { archivosDe, metadatosArchivo, type ArchivoDrive } from "@/lib/google";
+import { aplicar, type Estado } from "@/dominio/pieza";
+import { archivosDe, esQueNoEsta, metadatosArchivo, type ArchivoDrive } from "@/lib/google";
 import { mudarPublicacion } from "@/lib/publicaciones";
 import { mudarPlazo } from "@/lib/plazos";
 import { mudarResponsable } from "@/lib/responsables";
@@ -330,6 +330,54 @@ export async function estadosDe(
   const huerfanas = Object.entries(todo).filter(
     ([clave]) => clave.startsWith(`${carpetaId}::`) && !piezas.some((p) => p.id === clave)
   );
+
+  /**
+   * Las fichas de **otras** carpetas cuyo archivo se mudó a esta.
+   *
+   * **Mover un archivo de carpeta en Drive no es empezar un trabajo nuevo.** La
+   * identidad de la pieza lleva la carpeta adelante, así que con la búsqueda
+   * de arriba —solo en esta carpeta— la pieza movida renacía en curso, con las
+   * rondas, los cambios y la historia en cero, y la ficha vieja quedaba en la
+   * carpeta de antes contando un trabajo que ya no estaba ahí: el mismo
+   * trabajo aparecía dos veces, en dos estados.
+   *
+   * Que una ficha de otra carpeta nombre un archivo de acá no alcanza: Drive
+   * deja que un archivo esté en dos carpetas a la vez, y adoptarla en ese caso
+   * la haría saltar de una a otra en cada carga. Por eso se le pregunta a Drive
+   * si el archivo **sigue** en la carpeta vieja; solo si salió, se adopta.
+   *
+   * Las aprobadas y las canceladas no se adoptan nunca: mover lo aprobado a
+   * «Entregas finales» es justamente como se cierra un trabajo, y esa ficha
+   * tiene que quedarse en su carpeta de trabajo.
+   */
+  const deEstaCarpeta = new Set(piezas.flatMap((p) => p.archivos));
+  const candidatasDeOtra = Object.entries(todo).filter(([clave, guardada]) => {
+    if (clave.startsWith(`${carpetaId}::`)) return false;
+    const n = normalizar(guardada);
+    if (n.estado === "final" || n.estado === "cancelada") return false;
+    return (n.archivos ?? []).some((a) => deEstaCarpeta.has(a));
+  });
+  const confirmadas = await Promise.all(
+    candidatasDeOtra.map(async ([clave, guardada]) => {
+      const n = normalizar(guardada);
+      const compartido = (n.archivos ?? []).find((a) => deEstaCarpeta.has(a))!;
+      try {
+        const { parents } = await metadatosArchivo(compartido);
+        return (parents ?? []).includes(n.carpetaId) ? null : ([clave, guardada] as const);
+      } catch {
+        // Si Drive no contesta, ante la duda no se muda nada: la próxima carga
+        // lo vuelve a preguntar.
+        return null;
+      }
+    })
+  );
+  const deOtraCarpeta = new Set<string>();
+  for (const c of confirmadas) {
+    if (!c) continue;
+    huerfanas.push([c[0], c[1]]);
+    deOtraCarpeta.add(c[0]);
+  }
+
   const yaAdoptadas = new Set<string>();
   /** Las que cambiaron de nombre: hay que escribirlas bajo el de ahora. */
   const mudadas = new Set<string>();
@@ -393,7 +441,8 @@ export async function estadosDe(
     mudadas.add(id);
     aGuardar[vieja[0]] = undefined;
     mudanzas.push({ viejo: vieja[0], nuevo: id, pisar: Boolean(propia) });
-    return vieja[1];
+    // La que viene de otra carpeta pasa a ser de esta.
+    return deOtraCarpeta.has(vieja[0]) ? { ...vieja[1], carpetaId } : vieja[1];
   };
 
   for (const { id, archivos, masVieja, version } of piezas) {
@@ -452,6 +501,25 @@ export async function estadosDe(
   // sería perder justo lo que esta mudanza viene a salvar.
   for (const id of mudadas) if (!(id in aGuardar)) aGuardar[id] = salida[id];
 
+  // **Lo que se deduce de Drive no puede pisar una decisión.** Todo esto se
+  // calculó sobre la foto que se leyó al empezar el pedido, y entre esa lectura
+  // y esta escritura pueden pasar segundos esperando a Drive. Si en ese medio
+  // el cliente aprobó o la agencia reabrió, escribir la pieza entera desde la
+  // foto deshacía esa decisión sin error y sin rastro. Por eso cada pieza se
+  // escribe solo si sigue como se leyó; si cambió, gana lo que hizo la persona
+  // y esto se vuelve a deducir en la próxima carga.
+  //
+  // Las mudanzas de nombre son la excepción: borrar la ficha vieja y escribirla
+  // bajo el nombre nuevo tiene que ser una sola cosa, o la pieza queda en
+  // ningún lado o en los dos.
+  const enMudanza = new Set<string>([...mudadas, ...mudanzas.map((m) => m.viejo)]);
+  const juntas: Record<string, EstadoDePieza | undefined> = {};
+  const sueltas: Record<string, EstadoDePieza> = {};
+  for (const [id, valor] of Object.entries(aGuardar)) {
+    if (enMudanza.has(id) || valor === undefined) juntas[id] = valor;
+    else sueltas[id] = valor;
+  }
+
   // **La fecha de publicación, el plazo y el responsable propios se mudan
   // con la ficha.** Se guardan aparte, por la identidad de la pieza, y
   // quedaban bajo el nombre viejo: la pieza caía en «sin fecha» y su plazo y su
@@ -471,9 +539,53 @@ export async function estadosDe(
   );
 
   // Se escribe solo cuando de verdad cambió algo, y todo junto.
-  await escribir(aGuardar);
+  await escribir(juntas);
+  const quedaron = await escribirSiSigueComoSeLeyo(todo, sueltas);
+  for (const [id, valor] of Object.entries(quedaron)) {
+    if (valor) salida[id] = normalizar(valor);
+  }
 
   return salida;
+}
+
+/** Una huella que no depende del orden de las claves: `jsonb` no lo conserva. */
+const huella = (valor: unknown): string =>
+  JSON.stringify(valor ?? null, (_clave, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x
+  );
+
+/**
+ * Escribe cada pieza solo si lo guardado sigue igual a lo que se leyó.
+ *
+ * Devuelve lo que quedó guardado de cada una: lo nuevo si se escribió, lo que
+ * otro dejó si alguien la cambió en el medio. Deja al día el recuerdo del
+ * pedido, igual que `escribir`.
+ */
+async function escribirSiSigueComoSeLeyo(
+  leidas: Record<string, EstadoDePieza>,
+  cambios: Record<string, EstadoDePieza>
+): Promise<Record<string, EstadoDePieza | undefined>> {
+  const quedaron: Record<string, EstadoDePieza | undefined> = {};
+  await Promise.all(
+    Object.entries(cambios).map(async ([id, nuevo]) => {
+      const comoSeLeyo = huella(leidas[id]);
+      quedaron[id] = await almacen.cambiar(id, (actual) =>
+        huella(actual) === comoSeLeyo ? nuevo : actual
+      );
+    })
+  );
+
+  const caja = cajaDePiezas();
+  if (caja.pedido) {
+    const leido = await caja.pedido;
+    for (const [id, valor] of Object.entries(quedaron)) {
+      if (valor === undefined) delete leido[id];
+      else leido[id] = valor;
+    }
+  }
+  return quedaron;
 }
 
 /**
@@ -542,6 +654,50 @@ function vuelveAEmpezar(
     "archivo_reemplazado",
     "La aplicación"
   );
+}
+
+/**
+ * Destraba las piezas de un cliente que esperaban una revisión adicional y,
+ * con las vueltas ampliadas, ya tienen una incluida.
+ *
+ * **El estado guardado quedaba mal, y lo leen muchas pantallas.** Pedir una
+ * revisión adicional deja la pieza en manos de la agencia; si después se le
+ * suben las vueltas al cliente (o cambia el valor de siempre), la pieza ya
+ * tiene una vuelta incluida pero sigue esperando a alguien: el portal le decía
+ * «te queda 1 pedido» sin dejarle pedir nada, y el tablero la mostraba como
+ * nuestra. Se corrige en el estado mismo, una vez, y todas las pantallas
+ * quedan bien sin que cada una tenga que acordarse de la excepción.
+ *
+ * `delCliente` dice si una carpeta es de ese cliente. Devuelve cuántas destrabó.
+ */
+export async function destrabarExtras(
+  delCliente: (carpetaId: string) => Promise<boolean>,
+  rondasIncluidas: number,
+  quien: string
+): Promise<number> {
+  const trabadas = Object.entries(await todasLasPiezas()).filter(
+    ([, cruda]) => normalizar(cruda).estado === "extra_pedida"
+  );
+  let destrabadas = 0;
+  for (const [id, cruda] of trabadas) {
+    const { carpetaId } = normalizar(cruda);
+    if (!(await delCliente(carpetaId))) continue;
+    const r = await cambiarPieza<string>(carpetaId, id, (actual) => {
+      const paso = aplicar(
+        {
+          estado: actual.estado,
+          ronda: actual.ronda,
+          rondasIncluidas,
+          rondasExtra: actual.rondasExtra,
+        },
+        { tipo: "vueltas_ampliadas" }
+      );
+      if (!paso.ok) return { abort: paso.motivo };
+      return { commit: anotar({ ...actual, estado: paso.pieza.estado }, "vueltas_ampliadas", quien) };
+    });
+    if ("pieza" in r) destrabadas += 1;
+  }
+  return destrabadas;
 }
 
 export async function estadoDe(
@@ -624,8 +780,10 @@ export async function cambiarPieza<E>(
     if ("abort" in r) {
       salida = { abort: r.abort };
       comprometida = null;
-      // No se toca: se devuelve lo que había, sin pisar a nadie.
-      return actual;
+      // No se toca: se devuelve lo que había **tal cual estaba guardado**. Con
+      // la versión normalizada se reescribía la fila, y si la pieza no existía
+      // se creaba una nueva solo por haber preguntado.
+      return crudo;
     }
     salida = { pieza: r.commit };
     comprometida = r.commit;
@@ -725,9 +883,12 @@ export async function piezasDeLaCarpeta(carpetaId: string): Promise<ArchivoDrive
           modifiedTime: datos.modifiedTime,
           webViewLink: datos.webViewLink,
         };
-      } catch {
-        // Un archivo que ya no está en Drive no puede tumbar la pantalla.
-        return null;
+      } catch (error) {
+        // Un archivo que ya no está en Drive no puede tumbar la pantalla. Pero
+        // si Drive no contestó, eso se dice: descartarlo escondía la pieza sin
+        // avisar, como si se hubiera ido.
+        if (esQueNoEsta(error)) return null;
+        throw error;
       }
     })
   );

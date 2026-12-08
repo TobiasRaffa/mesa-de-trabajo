@@ -48,7 +48,8 @@ if defined IP (
   echo.
 )
 echo   /probar entra al portal del primer cliente, para no copiar un link
-echo   cada vez. Al subir la aplicacion esa direccion deja de existir.
+echo   cada vez. Pide tener abierta la sesion de gestion en ese navegador.
+echo   Al subir la aplicacion esa direccion deja de existir.
 echo.
 echo   Para apagarlo: cerra esta ventana, o apreta Ctrl+C.
 echo.

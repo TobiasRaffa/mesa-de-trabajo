@@ -175,13 +175,13 @@ export function BarraLateral({
 function Salir({ quien, className }: { quien: string | null; className: string }) {
   return (
     <form action={salir} className={className}>
-      <span className="min-w-0 flex-1 truncate text-micro text-lienzo/45">
+      <span className="min-w-0 flex-1 truncate text-micro text-lienzo/60">
         {quien ?? "El equipo"}
       </span>
       <button
         type="submit"
         className="shrink-0 font-mono text-micro font-bold uppercase tracking-widest
-                   text-lienzo/45 transition-colors hover:text-lienzo"
+                   text-lienzo/60 transition-colors hover:text-lienzo"
       >
         Salir
       </button>

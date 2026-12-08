@@ -168,9 +168,23 @@ body {
 
 /* Un contorno visible al navegar con teclado. Se ve solo cuando hace falta:
    no aparece al tocar con el dedo ni al hacer clic. */
-:focus-visible {
-  outline: 2px solid var(--color-acento);
-  outline-offset: 2px;
+/* En la capa base y no suelta: suelta les ganaba a todas las clases, y una
+   pantalla que pedía otro color de contorno no lo conseguía. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-acento);
+    outline-offset: 2px;
+  }
+
+  /* Sobre la banda violeta de las ventanas y sobre las barras negras el
+     contorno violeta no se ve (violeta sobre violeta; casi negro sobre negro):
+     quien navega con teclado no sabía dónde estaba parado. Ahí va lima. */
+  .bg-acento :focus-visible,
+  .bg-tinta :focus-visible,
+  .bg-tinta\/95 :focus-visible,
+  .bg-black :focus-visible {
+    outline-color: var(--color-lima);
+  }
 }
 
 /* Nadie debería marearse por usar una herramienta de trabajo. */

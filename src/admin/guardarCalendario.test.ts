@@ -7,6 +7,10 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // pregunta a `lib/carpetas` directamente: pasa por acá, que es donde se
 // recorta por alcance.
 vi.mock("@/admin/datos/clientes", () => ({
+  // Las carpetas de estas pruebas son de trabajo: ninguna cuelga de «Facturas».
+  clienteDeMiCarpetaDeTrabajo: vi.fn(async () => ({ id: "cliente" })),
+  esCarpetaDeTrabajoMia: vi.fn(async () => true),
+  esDeFacturasDe: vi.fn(async () => false),
   esClienteMioAunqueApagado: vi.fn(async () => true),
   esCarpetaMia: vi.fn(async () => true),
   clienteDeMiCarpeta: vi.fn(async () => ({ id: "cliente" })),
@@ -20,6 +24,7 @@ vi.mock("@/lib/carpetas", () => ({
   clienteDeCarpeta: vi.fn(async () => null),
 }));
 vi.mock("@/lib/piezas", () => ({
+  destrabarExtras: vi.fn(async () => 0),
   piezasDeLaCarpeta: vi.fn(),
   archivosAnotadosDe: vi.fn(async () => ({})),
 }));

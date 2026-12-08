@@ -165,11 +165,6 @@ export function ConfiguracionDeCliente({
           >
             {guardandoVueltas ? "…" : "Guardar"}
           </button>
-          <span className="text-micro text-apagado">
-            {cliente.vueltasIncluidas === undefined
-              ? `vacío: las de siempre (${VUELTAS_POR_OMISION})`
-              : "lo acordado con este cliente"}
-          </span>
         </form>
         {estadoVueltas && !estadoVueltas.ok && (
           <p aria-live="polite" className="mt-1 text-menudo font-semibold text-alerta">

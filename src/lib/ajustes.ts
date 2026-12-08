@@ -109,7 +109,9 @@ const almacen = recordadaPorPedido(
 function normalizar(v: Record<string, unknown> | undefined): AjustesDeCarpeta {
   if (!v) return POR_OMISION;
   return {
-    visible: typeof v.visible === "boolean" ? v.visible : POR_OMISION.visible,
+    // Sin el campo, se ve (lo de siempre). Con un valor que no se entiende,
+    // escondido: ante la duda, el cliente no lo ve.
+    visible: v.visible === undefined ? POR_OMISION.visible : v.visible === true,
     vista: v.vista === "calendario" ? "calendario" : "lista",
     token: typeof v.token === "string" && v.token ? v.token : undefined,
   };

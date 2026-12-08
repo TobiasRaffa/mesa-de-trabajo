@@ -296,8 +296,13 @@ export const enSupabase: Almacen = {
             .filter(([, valor]) => valor !== undefined)
             .map(([id, valor]) => ({ id, datos: valor as T }));
 
-          await borrarVarios(aBorrar);
+          // **Primero se escribe y después se borra.** Al revés, un corte en el
+          // medio dejaba borrado lo de abajo sin haber escrito lo de arriba:
+          // plazos y responsables que desaparecían sin reemplazo. En este orden
+          // lo peor que puede quedar es algo de más, que la próxima escritura
+          // corrige; nunca algo de menos.
           await upsert(aEscribir);
+          await borrarVarios(aBorrar);
         }
       },
       async borrar(id) {

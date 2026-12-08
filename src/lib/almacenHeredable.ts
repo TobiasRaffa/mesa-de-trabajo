@@ -34,6 +34,11 @@ export type AlmacenHeredable<T> = {
   leerUno(id: string): Promise<T | null | undefined>;
   /** Pone un valor y deja heredando a todo lo que esté debajo. */
   poner(id: string, valor: T | null, debajo?: string[]): Promise<void>;
+  /**
+   * Saca, en un solo paso, todo lo que esté puesto con este valor: lo que
+   * quedaba así vuelve a heredar del escalón de arriba. Devuelve qué sacó.
+   */
+  quitarDondeVale(valor: T): Promise<string[]>;
 };
 
 /**
@@ -78,10 +83,25 @@ export function almacenHeredable<T>(
     },
 
     async poner(id, valor, debajo = []) {
-      if (valor !== null && !esValido(valor)) return;
+      // **Un valor inválido es un error, no un «listo».** Se descartaba en
+      // silencio y quien llamaba contestaba que había guardado.
+      if (valor !== null && !esValido(valor)) {
+        throw new Error(`Valor inválido para «${nombre}».`);
+      }
       const cambios: Record<string, Envuelto<T> | undefined> = { [id]: { valor } };
       for (const hijo of debajo) cambios[hijo] = undefined;
       await almacen.guardarVarios(cambios);
+    },
+
+    async quitarDondeVale(valor) {
+      const todo = await almacen.todo();
+      const cambios: Record<string, Envuelto<T> | undefined> = {};
+      for (const [id, guardado] of Object.entries(todo)) {
+        if (guardado.valor === valor) cambios[id] = undefined;
+      }
+      const ids = Object.keys(cambios);
+      if (ids.length > 0) await almacen.guardarVarios(cambios);
+      return ids;
     },
   };
 }

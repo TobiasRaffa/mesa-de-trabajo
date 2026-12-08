@@ -240,16 +240,18 @@ function ponerAlDia(
     ...nuevos.map((c) => ({ id: idDelComentario(c.id), texto: comoPedido(c, ultima) })),
   ];
 
-  if (nuevos.length === 0 && !distintos(estado.cambios, cambios)) return null;
+  const cambiaElContenido = nuevos.length > 0 || distintos(estado.cambios, cambios);
 
-  let pieza: EstadoDePieza = {
-    ...estado,
-    cambios,
-    comentariosCopiados: [
-      ...[...yaCopiados].filter((c) => !resueltos.has(c)),
-      ...nuevos.map((c) => c.id),
-    ],
-  };
+  let pieza: EstadoDePieza = cambiaElContenido
+    ? {
+        ...estado,
+        cambios,
+        comentariosCopiados: [
+          ...[...yaCopiados].filter((c) => !resueltos.has(c)),
+          ...nuevos.map((c) => c.id),
+        ],
+      }
+    : estado;
 
   // **La pieza se mueve igual que cuando el cliente escribe en el portal.**
   // Anotar el primer pedido la pasa a «cambios marcados», y quedarse sin
@@ -261,6 +263,12 @@ function ponerAlDia(
     cambios.length > 0 && (estado.estado === "entregada" || estado.estado === "en_revision");
   const quiereSoltar = cambios.length === 0 && estado.estado === "cambios_marcados";
 
+  // **Se mira aunque no haya nada nuevo.** Un pedido que se copió cuando la
+  // pieza no tenía vueltas quedaba en la lista sin poder marcarla; cuando
+  // después aparecía una vuelta —una extra habilitada, las vueltas ampliadas—
+  // no había nada «nuevo», esto salía sin hacer nada, y los pedidos no le
+  // llegaban nunca a la agencia.
+  let cambiaElEstado = false;
   if (quiereMarcar || quiereSoltar) {
     const r = aplicar(
       {
@@ -281,9 +289,11 @@ function ponerAlDia(
         "Cliente",
         "Desde un comentario en Drive"
       );
+      cambiaElEstado = true;
     }
   }
 
+  if (!cambiaElContenido && !cambiaElEstado) return null;
   return pieza;
 }
 

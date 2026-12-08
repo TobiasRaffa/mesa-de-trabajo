@@ -122,6 +122,11 @@ export async function recordarSiHaceFalta(
     });
     if (!loPuseYo) return null;
 
+    // **Si no llegó a nadie, la marca se borra.** `avisar` contesta que sí
+    // cuando salió el correo aunque después no se haya podido anotar: ese
+    // correo ya está en la bandeja de alguien, y liberar la marca lo mandaba
+    // otra vez en la próxima carga.
+    //
     // **Si no quedó anotado, la marca se borra.** Anotarlo antes de mandarlo
     // lo dejaba dado por enviado para siempre —la clave ya estaba tomada— y el
     // aviso de que algo venció no se volvía a intentar nunca. Se mira lo que

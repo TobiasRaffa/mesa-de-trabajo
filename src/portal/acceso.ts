@@ -24,6 +24,7 @@ import {
   valorDeGalleta,
 } from "@/lib/acceso";
 import { conexionFrenada } from "@/lib/frenos";
+import { tagValido } from "@/dominio/claves";
 
 export type ResultadoDeEntrada = { ok: true } | { ok: false; motivo: string };
 
@@ -68,7 +69,12 @@ export async function entrarConTag(
   // le diría a quien prueba si el link al menos existe.
   const tagDelCliente = puerta ? normalizarTag(puerta.cliente.tag) : "";
 
-  if (!puerta || !tagDelCliente || normalizarTag(escrito) !== tagDelCliente) {
+  // Una clave que no cumple la regla no abre, aunque esté guardada de antes.
+  if (
+    !puerta ||
+    !tagValido(puerta.cliente.tag) ||
+    normalizarTag(escrito) !== tagDelCliente
+  ) {
     // Ya quedó contado arriba: no se suma de nuevo.
     return { ok: false, motivo: "Esa clave no es. Fijate con el equipo." };
   }

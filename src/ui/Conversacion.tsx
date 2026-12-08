@@ -378,7 +378,7 @@ export function Conversacion({
               autoFocus
               data-enfocar
               className="max-h-40 min-h-toque w-full resize-none rounded-campo border border-linea bg-lienzo
-                         px-3 py-2.5 text-normal transition-colors placeholder:text-apagado
+                         px-3 py-2.5 text-base transition-colors placeholder:text-apagado sm:text-normal
                          focus:border-acento focus:outline-none focus:ring-4 focus:ring-acento-tenue"
             />
             <Boton

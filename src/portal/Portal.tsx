@@ -27,7 +27,7 @@ import { Calendario, otroMes, type PiezaEnCalendario } from "@/ui/Calendario";
 import {
   IconoDescargar,
   IconoDrive,
-  IconoEditar,
+  IconoMensaje,
   IconoEnviar,
   IconoFlecha,
 } from "@/ui/Icono";
@@ -242,6 +242,11 @@ function Revision({
   const [leidoHasta, setLeidoHasta] = useState<string>("");
   const [enviandoMensaje, setEnviandoMensaje] = useState(false);
   const [rechazo, setRechazo] = useState<string | null>(null);
+  // **El fallo del chat va adentro del chat.** Iba al mismo aviso que el resto
+  // de la pantalla, que queda tapado por la ventana de la conversación: el
+  // mensaje no salía, el campo seguía con lo escrito y el cliente creía que lo
+  // había mandado.
+  const [falloDelChat, setFalloDelChat] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   /** Qué pieza está esperando al servidor. Bloquea el doble clic. */
   const [ocupada, setOcupada] = useState<string | null>(null);
@@ -368,12 +373,13 @@ function Revision({
       const r = await escribirComoCliente(carpeta.id, texto);
       if (r.ok) {
         setMensajes((previos) => juntarMensajes(previos, r.mensajes));
+        setFalloDelChat(null);
         return true;
       }
-      setRechazo(r.motivo);
+      setFalloDelChat(r.motivo);
       return false;
     } catch {
-      setRechazo("No pudimos mandar el mensaje. Probá de nuevo.");
+      setFalloDelChat("No pudimos mandar el mensaje. Probá de nuevo.");
       return false;
     } finally {
       setEnviandoMensaje(false);
@@ -684,7 +690,7 @@ function Revision({
             aria-label="Carpetas"
             className={datos.carpetas.length === 1 ? "hidden lg:block" : undefined}
           >
-            <p className="font-mono text-micro font-bold uppercase tracking-widest text-lienzo/45">
+            <p className="font-mono text-micro font-bold uppercase tracking-widest text-lienzo/60">
               Carpetas
             </p>
             {/*
@@ -799,7 +805,7 @@ function Revision({
                        border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
                        transition-colors hover:bg-lienzo/10 lg:px-5"
           >
-            <IconoEditar />
+            <IconoMensaje />
             {/* En el teléfono, la palabra sola: dos botones de apoyo en un
                 renglón de 375 píxeles no entran con la frase entera. */}
             <span className="truncate">
@@ -1187,7 +1193,11 @@ function Revision({
           yo="cliente"
           enviando={enviandoMensaje}
           onEnviar={enviarMensaje}
-          onCerrar={() => setConversando(false)}
+          onCerrar={() => {
+            setConversando(false);
+            setFalloDelChat(null);
+          }}
+          error={falloDelChat}
           anteriores={{
             hay: hayAnteriores,
             trayendo: trayendoAnteriores,
@@ -1285,7 +1295,7 @@ function Firma({
             maxLength={60}
             autoFocus
             autoComplete="name"
-            className="min-h-toque w-full border-2 border-tinta bg-lienzo px-4 text-normal
+            className="min-h-toque w-full border-2 border-tinta bg-lienzo px-4 text-base sm:text-normal
                        placeholder:text-apagado focus:border-acento focus:outline-none
                        focus:ring-4 focus:ring-acento-tenue"
           />

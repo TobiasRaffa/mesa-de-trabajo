@@ -21,6 +21,7 @@ const { base } = vi.hoisted(() => ({
 vi.mock("@/lib/google", () => ({ comentariosDeArchivo: vi.fn(async () => []) }));
 vi.mock("@/lib/equipo", () => ({ comoFirmaElEquipo: vi.fn(async () => ["Nari"]) }));
 vi.mock("@/lib/piezas", () => ({
+  destrabarExtras: vi.fn(async () => 0),
   cambiarPieza: vi.fn(
     async (
       _carpetaId: string,
@@ -363,10 +364,31 @@ describe("mientras la vuelta esté abierta, los dos lados son el mismo", () => {
     conDrive(comentario({ id: "c1", texto: "el importe mas grande", hoja: 1 }));
 
     await conLosComentariosDelCliente(LA_PIEZA, {
-      "carpeta::logo.pdf": yaCopiado("Hoja 1: el importe mas grande"),
+      // Ya marcada, como queda una pieza cuando se le copió un pedido.
+      "carpeta::logo.pdf": {
+        ...yaCopiado("Hoja 1: el importe mas grande"),
+        estado: "cambios_marcados",
+      },
     });
 
     expect(cambiarPieza).not.toHaveBeenCalled();
+  });
+
+  it("un pedido copiado sin vueltas se marca cuando aparece una, aunque no haya nada nuevo", async () => {
+    // Se copió cuando no quedaban vueltas: quedó en la lista sin marcar la
+    // pieza. Ahora hay una (se habilitó una extra o se ampliaron las vueltas).
+    conDrive(comentario({ id: "c1", texto: "el importe mas grande", hoja: 1 }));
+
+    const { estados } = await conLosComentariosDelCliente(LA_PIEZA, {
+      "carpeta::logo.pdf": {
+        ...yaCopiado("Hoja 1: el importe mas grande"),
+        estado: "en_revision",
+      },
+    });
+
+    expect(estados["carpeta::logo.pdf"].estado, "Los pedidos quedaron varados").toBe(
+      "cambios_marcados"
+    );
   });
 });
 

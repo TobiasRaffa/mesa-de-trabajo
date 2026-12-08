@@ -24,12 +24,13 @@ import {
   type Vista,
 } from "@/lib/ajustes";
 import { comoFirmaElEquipo } from "@/lib/equipo";
-import { estadosDe, type EstadoDePieza } from "@/lib/piezas";
+import { destrabarExtras, estadosDe, type EstadoDePieza } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
 import { fechaDeDia, publicacionesDe } from "@/lib/publicaciones";
 import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
 import { clientePorId } from "@/lib/clientes";
+import { clienteDeCarpeta } from "@/lib/carpetas";
 import { calcularVencimiento } from "@/lib/fechas";
 import { plazosDe, plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
@@ -247,6 +248,17 @@ export async function portalDelCliente(
     todosLosPlazos(),
   ]);
   const lecturas: Lecturas = { ajustes, plazos };
+
+  // Lo que esperaba una revisión adicional y, con las vueltas de ahora, ya tiene
+  // una incluida, se destraba antes de mostrar nada (ver `destrabarExtras`).
+  // Es lo que cubre a las que quedaron así cuando cambió el valor de siempre.
+  if (laFicha) {
+    await destrabarExtras(
+      async (carpetaId) => (await clienteDeCarpeta(carpetaId, { comoAgencia: true }))?.id === raiz,
+      vueltasQueCorren(laFicha.vueltasIncluidas),
+      "La aplicación"
+    );
+  }
 
   // Cómo firma el equipo en Drive, para no copiarle al cliente lo que escribió
   // el equipo. Se lee una vez, la primera que haga falta, y no una por carpeta.

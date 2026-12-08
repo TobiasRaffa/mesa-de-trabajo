@@ -47,11 +47,11 @@ import {
 export type ClienteParaElegir = { id: string; nombre: string };
 
 const CAMPO =
-  "min-w-0 flex-1 border border-linea bg-lienzo px-3 py-2 text-normal transition-colors " +
+  "min-w-0 flex-1 basis-48 border border-linea bg-lienzo px-3 py-2 text-base sm:text-normal transition-colors " +
   "placeholder:text-apagado focus:border-acento focus:outline-none";
 
 const BOTON =
-  "shrink-0 min-h-toque border-2 border-tinta px-4 text-normal font-bold tracking-tight " +
+  "shrink-0 min-h-toque rounded-full border-2 border-tinta px-4 text-normal font-bold tracking-tight " +
   "text-tinta transition-colors hover:bg-hueco disabled:opacity-40";
 
 const MARCA = "mt-1 text-micro font-extrabold uppercase tracking-wider";

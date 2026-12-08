@@ -18,6 +18,7 @@ import { anotarVisita } from "@/lib/visitas";
 import { Portal } from "@/portal/Portal";
 import { Puerta } from "@/portal/Puerta";
 import { Marca } from "@/ui/Marca";
+import { BotonEnlace } from "@/ui/Boton";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,13 @@ export default async function Entrega({ params }: PageProps<"/t/[token]">) {
           <h1 className="text-titulo font-extrabold tracking-tight">
             No pudimos abrir la carpeta
           </h1>
+          {/* Casi siempre es Drive que tardó o tropezó: volver a intentar es lo
+              único útil, y sin un botón la pantalla era un callejón. */}
+          <div className="mt-6">
+            <BotonEnlace href={`/t/${token}`} variante="principal">
+              Probar de nuevo
+            </BotonEnlace>
+          </div>
           {process.env.NODE_ENV !== "production" && (
             <p className="mt-4 border-l-4 border-alerta bg-alerta-tenue px-4 py-3 font-mono text-menudo text-alerta">
               {error instanceof Error ? error.message : "Error desconocido"}

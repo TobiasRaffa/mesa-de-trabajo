@@ -108,6 +108,13 @@ export async function avisar(opciones: {
   // siempre— no tenía otra forma de enterarse.
   const { clase, clienteId, cliente, carpetaId, carpeta, detalle } = opciones;
 
+  // **Contesta si el aviso llegó a alguien, no si todo salió perfecto.** Se
+  // mandaba el correo y después se anotaba el aviso; si fallaba lo segundo,
+  // contestaba «no salió» y el recordatorio liberaba su marca: en la próxima
+  // carga el mismo correo salía otra vez. Un correo que ya salió no se puede
+  // desmandar, así que eso cuenta como llegado.
+  let llego = false;
+
   try {
     // **Un mensaje seguido de otro es el mismo aviso.** Cuatro mensajes en
     // dos minutos son una persona escribiendo, no cuatro novedades: se
@@ -188,6 +195,7 @@ export async function avisar(opciones: {
       );
       // Si alguno no salió, el aviso muestra ese: es el que hay que mirar.
       estado = salidas.find((r) => r.estado === "fallo") ?? salidas[0];
+      if (salidas.some((r) => r.estado === "enviado")) llego = true;
     }
 
     await anotarAviso({
@@ -216,7 +224,7 @@ export async function avisar(opciones: {
     return true;
   } catch {
     // Que fallar en avisar no tumbe lo que el cliente acaba de hacer.
-    return false;
+    return llego;
   }
 }
 
@@ -269,7 +277,11 @@ async function quienLlevaEsto(
     // `null` es «nadie, a propósito» y corta la búsqueda: alguien decidió que
     // esto no lo lleva nadie, y heredar al de arriba sería ignorar esa decisión.
     const quien = puestos[escalon];
-    return quien ? await personaPorId(quien) : null;
+    if (!quien) return null;
+    // Alguien que ya no está en el equipo no corta la herencia: se sigue
+    // subiendo. Si no, el aviso no le llegaba a nadie y nadie se enteraba.
+    const persona = await personaPorId(quien);
+    if (persona) return persona;
   }
   return null;
 }

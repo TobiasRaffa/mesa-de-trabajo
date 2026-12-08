@@ -100,7 +100,7 @@ function Lamina({
       onClick={onAmpliar}
       aria-label={`Ver ${alt} en grande`}
       className="group relative grid h-[34vh] w-full place-items-center overflow-hidden
-                 border border-linea bg-lienzo sm:h-[40vh] lg:h-[50vh]"
+                 border border-linea bg-lienzo sm:h-[40vh] lg:h-[calc(88dvh-18.5rem)]"
     >
       <span className="px-4 text-center text-micro text-apagado">v{version.numero}</span>
       <Miniatura

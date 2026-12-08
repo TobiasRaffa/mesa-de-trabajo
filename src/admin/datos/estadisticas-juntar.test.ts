@@ -41,6 +41,7 @@ vi.mock("@/lib/versiones", () => ({
     agrupadas.map((_, i) => ({ id: `${carpetaId}-${i}`, version: 1 })),
 }));
 vi.mock("@/lib/piezas", () => ({
+  destrabarExtras: vi.fn(async () => 0),
   estadosDe: vi.fn(async (carpetaId: string, conArchivos: Array<{ id: string }>) =>
     Object.fromEntries(
       conArchivos.map((c) => [c.id, { estado: "en_curso", rondasExtra: 0, historia: [] }])

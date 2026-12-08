@@ -18,6 +18,7 @@ export type Hito =
   | "reabierta_por_agencia"
   | "extra_pedida"
   | "extra_habilitada"
+  | "vueltas_ampliadas"
   | "devuelta_a_su_carpeta"
   | "no_se_pudo_devolver"
   | "aprobada"
@@ -45,6 +46,7 @@ export const EN_PALABRAS: Record<Hito, string> = {
   reabierta_por_agencia: "Reabrió la pieza para que el cliente la vuelva a mirar",
   extra_pedida: "Pidió una revisión adicional",
   extra_habilitada: "Habilitó una revisión adicional",
+  vueltas_ampliadas: "Se ampliaron las vueltas: vuelve a poder pedir cambios",
   movida_a_finales: "Se movió a «Entregas finales»",
   no_se_pudo_mover: "No se pudo mover a «Entregas finales»",
   devuelta_a_su_carpeta: "Volvió a su carpeta de trabajo",

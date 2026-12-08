@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // cosa —que la carpeta de un cliente que Drive no puede leer no se lleve
 // puestas a las de los demás—, no la conexión con Google.
 vi.mock("@/lib/google", () => ({ subcarpetasDe: vi.fn(), metadatosArchivo: vi.fn() }));
-vi.mock("@/lib/clientes", () => ({ clientesHabilitados: vi.fn() }));
+vi.mock("@/lib/clientes", () => ({ clientesHabilitados: vi.fn(), clientePorId: vi.fn() }));
 // Lo escondido es asunto del almacén; acá se decide con una lista a mano.
 // `esCarpetaDeFacturas` queda de verdad: es una función pura.
 vi.mock("@/lib/ajustes", async (original) => ({
@@ -16,7 +16,7 @@ vi.mock("@/lib/ajustes", async (original) => ({
 const ESCONDIDAS = new Set<string>();
 
 import { metadatosArchivo, subcarpetasDe } from "@/lib/google";
-import { clientesHabilitados } from "@/lib/clientes";
+import { clientePorId, clientesHabilitados } from "@/lib/clientes";
 import {
   clienteDeCarpeta,
   esCarpetaDelCliente,
@@ -30,10 +30,18 @@ const metadatos = vi.mocked(metadatosArchivo);
 const cliente = (id: string) =>
   ({ id, nombre: id, habilitado: true, token: `t-${id}`, tag: "", verEnDrive: false, telefono: "" }) as never;
 
+/** La ficha guardada «ahora»: por omisión, la misma que dio la lista. */
+const fichas = new Map<string, unknown>();
+
 beforeEach(() => {
   olvidarCarpetas();
   vi.clearAllMocks();
   ESCONDIDAS.clear();
+  fichas.clear();
+  vi.mocked(clientePorId).mockImplementation(async (id: string) => {
+    if (fichas.has(id)) return fichas.get(id) as never;
+    return ((await clientes()) as Array<{ id: string }>).find((c) => c.id === id) as never ?? null;
+  });
 });
 afterEach(() => olvidarCarpetas());
 
@@ -161,5 +169,29 @@ describe("las subcarpetas más hondas y la raíz también son del cliente", () =
 
     expect((await clienteDeCarpeta("n5"))?.id, "n5 está a seis escalones").toBe("A");
     expect(await clienteDeCarpeta("n6"), "n6 está a siete").toBeNull();
+  });
+});
+
+describe("la ficha del cliente sale al día, no del mapa recordado", () => {
+  it("cambiar las vueltas o el link se ve enseguida, sin esperar a que venza el mapa", async () => {
+    clientes.mockResolvedValue([cliente("A")]);
+    carpetas.mockResolvedValue([{ id: "carpeta-de-A", name: "Trabajo" }] as never);
+    expect((await clienteDeCarpeta("carpeta-de-A"))?.token).toBe("t-A");
+
+    // Se guardó una ficha nueva (otras vueltas, link renovado) y nadie olvidó
+    // el mapa: es lo que pasa en otra instancia de internet.
+    fichas.set("A", { ...(cliente("A") as object), token: "t-nuevo", vueltasIncluidas: 5 });
+    const alDia = await clienteDeCarpeta("carpeta-de-A");
+    expect(alDia?.token).toBe("t-nuevo");
+    expect(alDia?.vueltasIncluidas).toBe(5);
+  });
+
+  it("un cliente apagado deja de ser dueño de sus carpetas aunque el mapa no lo sepa", async () => {
+    clientes.mockResolvedValue([cliente("A")]);
+    carpetas.mockResolvedValue([{ id: "carpeta-de-A", name: "Trabajo" }] as never);
+    expect(await esCarpetaDelCliente("carpeta-de-A")).toBe(true);
+
+    fichas.set("A", { ...(cliente("A") as object), habilitado: false });
+    expect(await clienteDeCarpeta("carpeta-de-A")).toBeNull();
   });
 });

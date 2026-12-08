@@ -253,22 +253,25 @@ export async function entrar(_previo: unknown, formulario: FormData) {
     // además es lo que un administrador de contraseñas sabe completar— y si
     // resulta ser la primera vez, la pantalla se abre acá.
     //
-    // No cuenta nada que no contara antes: `primeraVez` sale solo para alguien
-    // que existe y todavía no eligió contraseña, que es exactamente lo que
-    // contestaba el paso que se fue.
+    // `primeraVez` sale solo para alguien que existe y todavía no eligió
+    // contraseña, que es exactamente lo que contestaba el paso que se fue.
+    //
+    // **Se cuenta antes de contestar «es tu primera vez».** Esa respuesta es la
+    // única que distingue un correo dado de alta, y salía sin gastar el freno:
+    // probar correos de a cientos para ver cuáles están recién creados era
+    // gratis. Ahora cuesta lo mismo que probar una contraseña. Se cuenta y se
+    // frena en un solo paso, así una ráfaga a la vez no se cuela entre el
+    // chequeo de arriba y el conteo; ya contado, lo de abajo no vuelve a sumar.
+    const demasiados = await contarIntento(quien);
+    if (demasiados) {
+      return { ok: false as const, primeraVez: true as const, motivo: demasiados };
+    }
     if (!codigo) {
       return {
         ok: false as const,
         primeraVez: true as const,
         motivo: "Es tu primera vez: elegí tu contraseña.",
       };
-    }
-    // Desde acá es un intento de verdad: se cuenta y se frena en un solo paso,
-    // así una ráfaga de pedidos a la vez no se cuela toda entre el chequeo de
-    // arriba y el conteo. Ya contado, los errores de abajo no vuelven a sumar.
-    const demasiados = await contarIntento(quien);
-    if (demasiados) {
-      return { ok: false as const, primeraVez: true as const, motivo: demasiados };
     }
     if (!(await codigoDeAltaCorrecto(persona.id, codigo))) {
       return {

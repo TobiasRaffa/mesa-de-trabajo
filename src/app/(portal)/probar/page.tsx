@@ -13,11 +13,17 @@
 
 import { notFound, redirect } from "next/navigation";
 import { clientesHabilitados } from "@/lib/clientes";
+import { miSesion } from "@/lib/sesion";
 
 export const dynamic = "force-dynamic";
 
 export default async function Probar() {
   if (process.env.NODE_ENV === "production") notFound();
+  // **Es una herramienta de la agencia, y pide la sesión de la agencia.** El
+  // `.bat` la publica en la red local para abrirla desde el teléfono, y sin
+  // esto cualquiera en el mismo wifi recibía el link de un cliente real. Sin
+  // sesión, no existe: el portal no nombra la puerta de la agencia.
+  if (!(await miSesion())) notFound();
 
   const clientes = await clientesHabilitados();
   const primero = clientes[0];

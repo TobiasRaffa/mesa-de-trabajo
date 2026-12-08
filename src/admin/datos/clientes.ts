@@ -133,6 +133,38 @@ export const esCarpetaMia = async (carpetaId: string): Promise<boolean> =>
   (await clienteDeMiCarpeta(carpetaId)) !== null;
 
 /**
+ * El cliente de una carpeta **de trabajo** mía: mía, y que no cuelgue de
+ * «Facturas».
+ *
+ * **Las acciones que escriben trabajo preguntaban solo «¿es mía?»**, y
+ * «Facturas» lo es. La pantalla no ofrece entregar, unir ni asignar vueltas
+ * ahí, pero el servidor no lo impedía: un pedido armado a mano marcaba las
+ * facturas como piezas entregadas y le dejaba al cliente en el chat «Se
+ * entregaron N piezas en Facturas». Las lecturas ya separaban por sección;
+ * esto es lo mismo para las escrituras.
+ *
+ * Si Drive no contesta para decidirlo, se contesta que no: ante la duda, se
+ * cierra.
+ */
+export async function clienteDeMiCarpetaDeTrabajo(carpetaId: string): Promise<Cliente | null> {
+  const cliente = await clienteDeMiCarpeta(carpetaId);
+  if (!cliente) return null;
+  try {
+    return (await cuelgaDeFacturas(carpetaId, [cliente.id])) ? null : cliente;
+  } catch {
+    return null;
+  }
+}
+
+export const esCarpetaDeTrabajoMia = async (carpetaId: string): Promise<boolean> =>
+  (await clienteDeMiCarpetaDeTrabajo(carpetaId)) !== null;
+
+/** Si esta carpeta de este cliente cuelga de «Facturas». Lanza si Drive no contesta. */
+export async function esDeFacturasDe(carpetaId: string, cliente: Cliente): Promise<boolean> {
+  return cuelgaDeFacturas(carpetaId, [cliente.id]);
+}
+
+/**
  * Si quien pregunta puede **abrir** esta carpeta: que sea de un cliente suyo
  * y que la sección le corresponda.
  *
@@ -169,9 +201,19 @@ export async function puedoAbrirLaCarpeta(
  * no mostrarle, y encima le infla el contador con cosas que no puede abrir.
  */
 export async function misAvisos(): Promise<AvisoMio[]> {
-  const [alcance, yo] = await Promise.all([miAlcance(), quienSoy()]);
-  return (await losAvisos())
-    .filter((a) => alcanzaA(alcance, a.clienteId))
+  const [alcance, yo, avisos, clientes] = await Promise.all([
+    miAlcance(),
+    quienSoy(),
+    losAvisos(),
+    todosLosClientes().catch(() => null),
+  ]);
+  // **Los avisos de un cliente que ya no existe no cuentan.** Con alcance
+  // «todos» pasaban todos, también los de una carpeta que dejó de estar
+  // compartida: la campana marcaba avisos que no llevaban a ninguna parte.
+  // Si Drive no contesta no se filtra nada: es peor esconder avisos de verdad.
+  const existen = clientes ? new Set(clientes.map((c) => c.id)) : null;
+  return avisos
+    .filter((a) => alcanzaA(alcance, a.clienteId) && (!existen || existen.has(a.clienteId)))
     .map((a) => ({ ...a, loVi: loVio(a, yo?.id ?? null) }));
 }
 

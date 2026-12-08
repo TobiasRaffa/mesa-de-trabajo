@@ -38,6 +38,7 @@ vi.mock("@/lib/clientes", () => ({
   })),
 }));
 vi.mock("@/lib/piezas", () => ({
+  destrabarExtras: vi.fn(async () => 0),
   piezasDeLaCarpeta: vi.fn(),
   archivosAnotadosDe: vi.fn(async () => ({})),
   estadosDe: vi.fn(),

@@ -9,6 +9,7 @@
 // Juntas y abajo del todo en la barra: se las busca cuando se las necesita, y
 // mientras tanto no ocupan lugar.
 
+import { tagValido } from "@/dominio/claves";
 import { todosMisClientes } from "@/admin/datos/clientes";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
 import { ClavesDeClientes } from "@/admin/ClavesDeClientes";
@@ -120,7 +121,7 @@ export default async function Admin() {
           clientes={clientes.map((c) => ({
             id: c.id,
             nombre: c.nombre,
-            tieneClave: Boolean(c.tag),
+            tieneClave: tagValido(c.tag),
           }))}
         />
       </Plegable>

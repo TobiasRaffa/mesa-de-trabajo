@@ -57,3 +57,10 @@ next-env.d.ts
 # Los respaldos que se bajan con `supabase/restaurar-respaldo.mjs --bajar`.
 # Son la base entera —claves, chats, clientes—: no van al repositorio.
 /respaldos/
+
+# La auditoria visual: el informe y sus 60 capturas (3,3 MB de PNG). Es el
+# cuaderno de una pasada que ya termino y cuyos hallazgos estan arreglados en
+# el codigo; en el repositorio seria peso muerto. Los archivos siguen en la
+# maquina.
+/AUDIT-VISUAL.md
+/audit-screenshots/

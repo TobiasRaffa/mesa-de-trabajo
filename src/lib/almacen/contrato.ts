@@ -36,6 +36,12 @@ export type Coleccion<T> = {
    */
   losQueEmpiezanCon(prefijo: string): Promise<Record<string, T>>;
   uno(id: string): Promise<T | undefined>;
+  /**
+   * Escribe el documento entero, **a ciegas**: pisa lo que haya, sin mirar si
+   * alguien lo cambió desde que se leyó. Sirve para lo que se crea de cero o
+   * lo que no depende de lo anterior. Para cambiar algo a partir de lo que ya
+   * había, `cambiar`.
+   */
   guardar(id: string, valor: T): Promise<void>;
   /**
    * Varios de una vez. `undefined` borra.

@@ -10,7 +10,7 @@
 // portal para no dejar espiar conversaciones ajenas, y administración para no
 // guardar ajustes de carpetas inventadas.
 
-import { clientesHabilitados, type Cliente } from "@/lib/clientes";
+import { clientePorId, clientesHabilitados, type Cliente } from "@/lib/clientes";
 import { metadatosArchivo, subcarpetasDe } from "@/lib/google";
 import { esCarpetaDeFacturas, escondidosEntre } from "@/lib/ajustes";
 
@@ -256,6 +256,23 @@ export async function clienteDeCarpetaOFalla(
   { comoAgencia = false }: { comoAgencia?: boolean } = {}
 ): Promise<Cliente | null> {
   if (!carpetaId) return null;
+  const cliente = await deQuienEs(carpetaId, comoAgencia);
+  if (!cliente) return null;
+
+  // **La ficha, como está ahora; no la del mapa.** El mapa recuerda qué
+  // carpeta es de qué cliente durante minutos, y con él venía la ficha entera
+  // de ese momento: subirle las vueltas incluidas, renovarle el link o cambiar
+  // el teléfono no llegaba a las acciones hasta que el mapa venciera. El
+  // portal mostraba «te quedan 2 pedidos» con la ficha nueva y el servidor
+  // rechazaba con la vieja, y el aviso de entrega salía con el link ya
+  // anulado. En internet, además, cada instancia tiene su propio mapa y
+  // olvidarlo en una no lo olvida en las otras. Qué carpeta es de quién cambia
+  // poco; la ficha se lee siempre al día (una lectura por pedido).
+  const alDia = await clientePorId(cliente.id);
+  return alDia?.habilitado ? alDia : null;
+}
+
+async function deQuienEs(carpetaId: string, comoAgencia: boolean): Promise<Cliente | null> {
   const { de, deFacturas, clientes } = await primerNivel();
 
   const directa = de.get(carpetaId);

@@ -63,7 +63,7 @@ export function Estado({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider ${ESTILOS[info.tono]}`}
+      className={`inline-flex max-w-full items-center rounded-full px-2.5 py-1 font-mono text-micro font-bold uppercase tracking-wider ${ESTILOS[info.tono]}`}
     >
       {info.texto}
     </span>
