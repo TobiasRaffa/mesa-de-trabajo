@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 // La pantalla importa las acciones de servidor; acá no se llaman.
 vi.mock("@/portal/acciones", () => ({}));
 
-const { leidoAlAbrir } = await import("@/portal/Portal");
+const { leidoAlAbrir } = await import("@/portal/useConversacionDelPortal");
 
 const mensaje = (de: "cliente" | "agencia", cuando: string) => ({
   id: cuando,

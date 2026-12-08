@@ -31,12 +31,10 @@ import {
   IconoEnviar,
   IconoFlecha,
 } from "@/ui/Icono";
-import { Conversacion, juntarMensajes } from "@/ui/Conversacion";
-import type { Mensaje } from "@/lib/conversaciones";
+import { Conversacion } from "@/ui/Conversacion";
 import type { Cambio } from "@/lib/piezas";
 import {
   enviarRevision,
-  escribirComoCliente,
   guardarCambiosDePieza,
   moverPieza,
   type PiezaParaElCliente,
@@ -49,12 +47,10 @@ import { Miniatura } from "@/ui/Miniatura";
 import { Marca, NOMBRE_DE_LA_AGENCIA } from "@/ui/Marca";
 import type { CarpetaDeTrabajo, PortalDeCliente } from "@/portal/datos/cliente";
 import { RevisarPieza, type PiezaAbierta } from "@/portal/RevisarPieza";
+import { useConversacionDelPortal } from "@/portal/useConversacionDelPortal";
 import { cuandoSePublica, enPalabrasElMes } from "@/dominio/tiempo";
 
 type EnPantalla = PiezaAbierta;
-
-/** Dónde recuerda este navegador hasta cuándo leyó el chat. */
-const claveDeLeido = (clienteId: string) => `mesa-de-trabajo:leido:${clienteId}`;
 
 /** Dónde recuerda este navegador con qué nombre se aprueba. */
 const claveDeFirma = (clienteId: string) => `mesa-de-trabajo:firma:${clienteId}`;
@@ -67,19 +63,6 @@ function firmaDe(clienteId: string): string | null {
     // Sin almacenamiento —modo privado, permisos— se pregunta cada vez.
     return null;
   }
-}
-
-/**
- * Hasta cuándo quedó leído el chat al abrirlo: **la hora del último mensaje
- * en pantalla**, con lo que había como piso.
- *
- * Era la hora del teléfono, y se compara con la del servidor de cada mensaje:
- * con el reloj adelantado, lo que el equipo contestaba después no contaba como
- * sin leer; atrasado, lo ya leído volvía a contar. Así las dos puntas de la
- * comparación son del mismo reloj.
- */
-export function leidoAlAbrir(mensajes: Mensaje[], previo: string): string {
-  return mensajes.reduce((max, m) => (m.cuando > max ? m.cuando : max), previo);
 }
 
 /** Un identificador para un cambio recién escrito. */
@@ -220,33 +203,17 @@ function Revision({
   const [aprobando, setAprobando] = useState<string | null>(null);
   const [descargas, setDescargas] = useState(false);
   const [vista, setVista] = useState<"mes" | "semana" | "lista">("mes");
-  const [conversando, setConversando] = useState(false);
-  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   /**
-   * Si se pidió ver lo de antes.
+   * El chat con el equipo, entero: lo que llegó, lo que falta leer, y mandar.
    *
-   * Una vez pedido, **también se pregunta entero cada vez**: si no, la vuelta
-   * siguiente del reloj traería solo el hilo vivo y le borraría de la pantalla
-   * lo que acababa de traer.
+   * **Vive en su propio archivo** (`useConversacionDelPortal`). Eran nueve
+   * estados, dos efectos y tres funciones sueltos acá adentro, mezclados con
+   * el estado de las piezas y el de las ventanas.
    */
-  const [conversacionEntera, setConversacionEntera] = useState(false);
-  const [hayAnteriores, setHayAnteriores] = useState(false);
-  const [trayendoAnteriores, setTrayendoAnteriores] = useState(false);
-  /**
-   * Hasta cuándo leyó este cliente.
-   *
-   * Del lado del portal no hay sesión de persona, así que la marca vive en el
-   * navegador: es el único lugar que sabe quién está mirando. Del lado de la
-   * agencia sí está en el servidor, porque ahí el equipo comparte la bandeja.
-   */
-  const [leidoHasta, setLeidoHasta] = useState<string>("");
-  const [enviandoMensaje, setEnviandoMensaje] = useState(false);
+  const chat = useConversacionDelPortal(datos.cliente.id, carpeta.id);
+
+  /** Lo que el servidor rechazó de la última acción sobre una pieza. */
   const [rechazo, setRechazo] = useState<string | null>(null);
-  // **El fallo del chat va adentro del chat.** Iba al mismo aviso que el resto
-  // de la pantalla, que queda tapado por la ventana de la conversación: el
-  // mensaje no salía, el campo seguía con lo escrito y el cliente creía que lo
-  // había mandado.
-  const [falloDelChat, setFalloDelChat] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   /** Qué pieza está esperando al servidor. Bloquea el doble clic. */
   const [ocupada, setOcupada] = useState<string | null>(null);
@@ -264,127 +231,6 @@ function Revision({
    * Una marca que se lee y se escribe en el acto no espera a ningún dibujado.
    */
   const enCamino = useRef(false);
-
-  /**
-   * La conversación vive en el servidor, no en este navegador.
-   *
-   * Tiene que ser así porque tiene dos lados: el cliente escribe acá y la
-   * agencia contesta desde la app de gestión. Se pregunta al abrir la pantalla
-   * y cada tanto mientras el chat está abierto, que es cuando importa
-   * enterarse rápido de lo que dijo el otro.
-   */
-  useEffect(() => {
-    let vivo = true;
-
-    async function traer() {
-      try {
-        const desde = `/api/conversacion/${datos.cliente.id}${
-          conversacionEntera ? "?entera=si" : ""
-        }`;
-        const r = await fetch(desde, { cache: "no-store" });
-        if (!r.ok) return;
-        const llegado = (await r.json()) as {
-          mensajes: Mensaje[];
-          hayAnteriores?: boolean;
-        };
-        // Si la pantalla ya se desmontó, guardar sería escribir en el aire.
-        if (vivo) {
-          // Se junta con lo que había, no se reemplaza: ver `juntarMensajes`.
-          setMensajes((previos) => juntarMensajes(previos, llegado.mensajes));
-          setHayAnteriores(llegado.hayAnteriores === true);
-        }
-      } catch {
-        // Sin conexión no se rompe nada: se sigue viendo lo último que llegó.
-      }
-    }
-
-    traer();
-    // Preguntar cada seis segundos solo mientras el chat está abierto. Con el
-    // chat cerrado, el número del botón se actualiza al abrirlo y alcanza.
-    if (!conversando) return;
-    const cada = setInterval(traer, 6000);
-    return () => {
-      vivo = false;
-      clearInterval(cada);
-    };
-  }, [datos.cliente.id, conversando, conversacionEntera]);
-
-  /** Trae los mensajes viejos, los que quedaron guardados aparte. */
-  async function verLoAnterior() {
-    setTrayendoAnteriores(true);
-    try {
-      const r = await fetch(`/api/conversacion/${datos.cliente.id}?entera=si`, {
-        cache: "no-store",
-      });
-      if (!r.ok) return;
-      const { mensajes: llegaron } = (await r.json()) as { mensajes: Mensaje[] };
-      setMensajes((previos) => juntarMensajes(previos, llegaron));
-      setHayAnteriores(false);
-      setConversacionEntera(true);
-    } catch {
-      // Se queda como estaba: el botón sigue ahí para volver a intentar.
-    } finally {
-      setTrayendoAnteriores(false);
-    }
-  }
-
-  // Hasta cuándo leyó este navegador. Se recupera una vez, al montar.
-  useEffect(() => {
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLeidoHasta(localStorage.getItem(claveDeLeido(datos.cliente.id)) ?? "");
-    } catch {}
-  }, [datos.cliente.id]);
-
-  /** Cuántos faltaban leer al abrir el chat: ahí arranca la conversación. */
-  const [sinLeerAlAbrir, setSinLeerAlAbrir] = useState(0);
-
-  /** Abrir el chat es leerlo. */
-  function abrirElChat() {
-    // Se anota antes de marcarlo leído, porque marcarlo deja el número en cero
-    // y la pantalla ya no sabría dónde empezaba lo nuevo.
-    setSinLeerAlAbrir(sinLeer);
-    setConversando(true);
-    const hasta = leidoAlAbrir(mensajes, leidoHasta);
-    setLeidoHasta(hasta);
-    try {
-      localStorage.setItem(claveDeLeido(datos.cliente.id), hasta);
-    } catch {}
-  }
-
-  /**
-   * Lo que el equipo dijo y este cliente todavía no leyó.
-   *
-   * Los avisos de la aplicación no cuentan: no son alguien hablando.
-   */
-  const sinLeer = mensajes.filter(
-    (m) => m.de === "agencia" && m.cuando > leidoHasta
-  ).length;
-
-  /**
-   * Manda un mensaje al equipo.
-   *
-   * **No hay respuesta automática, ni la va a haber.** La aplicación anota lo
-   * que se dijo; contestar es de una persona.
-   */
-  async function enviarMensaje(texto: string): Promise<boolean> {
-    setEnviandoMensaje(true);
-    try {
-      const r = await escribirComoCliente(carpeta.id, texto);
-      if (r.ok) {
-        setMensajes((previos) => juntarMensajes(previos, r.mensajes));
-        setFalloDelChat(null);
-        return true;
-      }
-      setFalloDelChat(r.motivo);
-      return false;
-    } catch {
-      setFalloDelChat("No pudimos mandar el mensaje. Probá de nuevo.");
-      return false;
-    } finally {
-      setEnviandoMensaje(false);
-    }
-  }
 
   /** Reemplaza una pieza con lo que devolvió el servidor. */
   function refrescar(id: string, estado: PiezaParaElCliente) {
@@ -800,7 +646,7 @@ function Revision({
           <div className="flex gap-2 lg:flex-col">
           <button
             type="button"
-            onClick={abrirElChat}
+            onClick={chat.abrir}
             className="inline-flex min-h-toque min-w-0 flex-1 items-center justify-center gap-2 rounded-full border-2
                        border-lienzo/35 px-4 text-normal font-bold tracking-tight text-lienzo
                        transition-colors hover:bg-lienzo/10 lg:px-5"
@@ -813,9 +659,9 @@ function Revision({
             </span>
             {/* Lo que falta leer, no cuántos hay. Un número que dice «14» para
                 siempre no dice nada; el que importa baja a cero al abrir. */}
-            {sinLeer > 0 && (
+            {chat.sinLeer > 0 && (
               <span className="rounded-full bg-lima px-2 font-mono text-micro font-bold text-tinta">
-                {sinLeer}
+                {chat.sinLeer}
               </span>
             )}
           </button>
@@ -1185,25 +1031,18 @@ function Revision({
 
       {descargas && <Descargas piezas={aprobadas} onCerrar={() => setDescargas(false)} />}
 
-      {conversando && (
+      {chat.abierta && (
         <Conversacion
           // Con quién habla: desde el portal, con la agencia.
           carpeta={NOMBRE_DE_LA_AGENCIA}
-          mensajes={mensajes}
+          mensajes={chat.mensajes}
           yo="cliente"
-          enviando={enviandoMensaje}
-          onEnviar={enviarMensaje}
-          onCerrar={() => {
-            setConversando(false);
-            setFalloDelChat(null);
-          }}
-          error={falloDelChat}
-          anteriores={{
-            hay: hayAnteriores,
-            trayendo: trayendoAnteriores,
-            onTraer: verLoAnterior,
-          }}
-          sinLeer={sinLeerAlAbrir}
+          enviando={chat.enviando}
+          onEnviar={chat.enviar}
+          onCerrar={chat.cerrar}
+          error={chat.error}
+          anteriores={chat.anteriores}
+          sinLeer={chat.sinLeerAlAbrir}
         />
       )}
 
