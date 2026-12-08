@@ -61,6 +61,8 @@ export type ConversacionDelPortal = {
   enviar: (texto: string) => Promise<boolean>;
   /** Qué falló al mandar, dicho para el cliente. */
   error: string | null;
+  /** Todavía no volvió la primera lectura: un hilo vacío todavía no es vacío. */
+  cargando: boolean;
   anteriores: { hay: boolean; trayendo: boolean; onTraer: () => void };
 };
 
@@ -89,6 +91,7 @@ export function useConversacionDelPortal(
   // había mandado.
   const [error, setError] = useState<string | null>(null);
   const [sinLeerAlAbrir, setSinLeerAlAbrir] = useState(0);
+  const [leyoUnaVez, setLeyoUnaVez] = useState(false);
 
   // Se pregunta al abrir la pantalla y cada tanto mientras el chat está
   // abierto, que es cuando importa enterarse rápido de lo que dijo el otro.
@@ -110,6 +113,8 @@ export function useConversacionDelPortal(
         }
       } catch {
         // Sin conexión no se rompe nada: se sigue viendo lo último que llegó.
+      } finally {
+        if (vivo) setLeyoUnaVez(true);
       }
     }
 
@@ -205,6 +210,7 @@ export function useConversacionDelPortal(
     enviando,
     enviar,
     error,
+    cargando: !leyoUnaVez,
     anteriores: { hay: hayAnteriores, trayendo: trayendoAnteriores, onTraer: verLoAnterior },
   };
 }

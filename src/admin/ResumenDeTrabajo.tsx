@@ -511,7 +511,7 @@ export function ResumenDeTrabajo({
                   const previa = pieza.archivos[pieza.archivos.length - 2];
                   const anterior = pieza.versiones.at(-2)?.numero ?? 1;
                   const lamina = (id: string, n: number, rotulo?: string) => ({
-                    src: urlDeMiniatura(id, 1600, pieza.modificado),
+                    src: urlDeMiniatura(id, 1200, pieza.modificado),
                     alt: `${pieza.nombreCompleto}, vuelta ${n}`,
                     rotulo,
                   });

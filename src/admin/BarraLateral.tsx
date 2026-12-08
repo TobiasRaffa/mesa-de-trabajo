@@ -94,8 +94,9 @@ export function BarraLateral({
 
   // En la puerta no hay a dónde ir todavía. Mostrar el menú de secciones a
   // quien no entró es ofrecerle lo que no puede abrir, y de paso contarle qué
-  // hay adentro.
-  if (ruta === "/gestion/entrar") return null;
+  // hay adentro. **Toda la puerta**, no solo su primera pantalla: en
+  // «restablecer» la barra aparecía entera a quien todavía no había entrado.
+  if (ruta === "/gestion/entrar" || ruta.startsWith("/gestion/entrar/")) return null;
 
   const arriba = ARRIBA.filter((s) => secciones.includes(s));
   const abajo = ABAJO.filter((s) => secciones.includes(s));

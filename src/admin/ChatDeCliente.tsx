@@ -60,6 +60,8 @@ export function ChatDeCliente({
   const [fallo, setFallo] = useState<string | null>(null);
   /** Lo que dijo el servidor cuando no se pudo leer la conversación. */
   const [noSePudoLeer, setNoSePudoLeer] = useState<string | null>(null);
+  /** Si ya volvió la primera lectura: antes de eso, un hilo vacío no es vacío. */
+  const [leyoUnaVez, setLeyoUnaVez] = useState(false);
   /** Lo escrito a medias, para que sobreviva a cerrar y volver a abrir. */
   const [borrador, setBorrador] = useState("");
   const [leidos, setLeidos] = useState(false);
@@ -102,6 +104,8 @@ export function ChatDeCliente({
         }
       } catch {
         if (vivo) setNoSePudoLeer("No pude leer la conversación.");
+      } finally {
+        if (vivo) setLeyoUnaVez(true);
       }
     }
 
@@ -209,6 +213,7 @@ export function ChatDeCliente({
           onEnviar={enviar}
           onCerrar={cerrar}
           error={noSePudoLeer}
+          cargando={!leyoUnaVez}
           borrador={borrador}
           onBorrador={setBorrador}
           anteriores={{ hay: hayAnteriores, trayendo, onTraer: verLoAnterior }}

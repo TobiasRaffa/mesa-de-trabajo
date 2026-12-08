@@ -152,6 +152,14 @@ type Props = {
    * son `mensajes === []` y hay que distinguirlos.
    */
   error?: string | null;
+  /**
+   * Todavía no volvió la primera lectura.
+   *
+   * Sin esto, mientras se leía, la ventana decía «Todavía no hablaron por
+   * acá.» y un segundo después aparecían los mensajes: quien la abría leía que
+   * no había nada y la cerraba.
+   */
+  cargando?: boolean;
   /** Lo que se estaba escribiendo, para que sobreviva a cerrar y volver. */
   borrador?: string;
   onBorrador?: (texto: string) => void;
@@ -168,6 +176,7 @@ export function Conversacion({
   anteriores,
   sinLeer = 0,
   error = null,
+  cargando = false,
   borrador,
   onBorrador,
 }: Props) {
@@ -313,11 +322,16 @@ export function Conversacion({
               agregar el caso de error; con el error puesto no va, porque el
               error ya lo explica. */}
           {mensajes.length === 0 ? (
-            !error && (
+            !error &&
+            (cargando ? (
+              <p role="status" className="mt-8 text-center text-normal text-apagado">
+                Leyendo la conversación…
+              </p>
+            ) : (
               <p className="mt-8 text-center text-normal text-apagado">
                 Todavía no hablaron por acá.
               </p>
-            )
+            ))
           ) : (
             <ul className="flex flex-col">
               {mensajes.map((mensaje, i) => {

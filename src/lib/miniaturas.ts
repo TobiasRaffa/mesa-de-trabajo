@@ -41,8 +41,12 @@ export function urlConTamano(link: string, px: number): string {
  * Cuando no hay fecha, el parámetro **no se pone**. Ponerlo vacío sería peor
  * que no ponerlo: la ruta vería que está y aplicaría la caché de un día a algo
  * que no se puede invalidar.
+ *
+ * `px` es un `Tamano` y no un número cualquiera: el servidor cambia en silencio
+ * lo que no está en la lista por el de 400, y así «Ver en grande» pedía 1600 y
+ * recibía una imagen más chica que la vista previa, estirada.
  */
-export function urlDeMiniatura(fileId: string, px: number, modificado?: string): string {
+export function urlDeMiniatura(fileId: string, px: Tamano, modificado?: string): string {
   const base = `/api/miniatura/${encodeURIComponent(fileId)}?px=${px}`;
   return modificado ? `${base}&v=${encodeURIComponent(modificado)}` : base;
 }

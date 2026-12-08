@@ -421,7 +421,7 @@ export function ArmarCalendario({ carpetaId, piezas, visible = true }: Props) {
                     >
                       <span className="relative h-7 w-7 shrink-0 overflow-hidden bg-lienzo/10">
                         <Miniatura
-                          src={urlDeMiniatura(pieza.archivo, 110, pieza.modificado)}
+                          src={urlDeMiniatura(pieza.archivo, 220, pieza.modificado)}
                           alt=""
                           nombre={pieza.nombre}
                           tono="oscuro"
@@ -521,7 +521,7 @@ export function ArmarCalendario({ carpetaId, piezas, visible = true }: Props) {
                   >
                     <span className="relative h-8 w-8 shrink-0 overflow-hidden bg-hueco">
                       <Miniatura
-                        src={urlDeMiniatura(pieza.archivo, 110, pieza.modificado)}
+                        src={urlDeMiniatura(pieza.archivo, 220, pieza.modificado)}
                         alt=""
                         nombre={pieza.nombre}
                         className="absolute inset-0 h-full w-full object-cover"

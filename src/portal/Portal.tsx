@@ -1041,6 +1041,7 @@ function Revision({
           onEnviar={chat.enviar}
           onCerrar={chat.cerrar}
           error={chat.error}
+          cargando={chat.cargando}
           anteriores={chat.anteriores}
           sinLeer={chat.sinLeerAlAbrir}
         />
