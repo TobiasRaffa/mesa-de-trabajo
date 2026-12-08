@@ -9,14 +9,28 @@
 // No dice de qué cliente es el link. Una pantalla que saludara «Hola, Café
 // Otoño» ya habría contado la mitad de lo que se está protegiendo.
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { entrarConTag } from "@/portal/acceso";
+import { sinVaciar } from "@/ui/sinVaciar";
 import { Boton } from "@/ui/Boton";
 import { IconoEnviar } from "@/ui/Icono";
 import { Marca } from "@/ui/Marca";
 
 export function Puerta({ token }: { token: string }) {
   const [estado, entrar, esperando] = useActionState(entrarConTag, null);
+
+  /**
+   * Al errar, el campo queda con lo escrito y el cursor vuelve solo.
+   *
+   * **Se vaciaba y perdía el foco.** En el teléfono eso cierra el teclado: la
+   * clave es una palabra que la agencia pasó por otro lado, errar una letra es
+   * lo normal, y arreglarla costaba volver a tocar el campo, esperar el
+   * teclado y escribirla entera. La puerta de la agencia ya hacía esto.
+   */
+  const elCampo = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (estado && !estado.ok) elCampo.current?.focus();
+  }, [estado]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-papel p-6">
@@ -26,9 +40,10 @@ export function Puerta({ token }: { token: string }) {
           ¿Cuál es tu clave?
         </h1>
 
-        <form action={entrar} className="mt-6 flex flex-col gap-3">
+        <form onSubmit={sinVaciar(entrar)} className="mt-6 flex flex-col gap-3">
           <input type="hidden" name="token" value={token} />
           <input
+            ref={elCampo}
             type="text"
             name="tag"
             autoFocus

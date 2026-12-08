@@ -26,6 +26,7 @@ import { entrar, olvide, restablecer } from "@/app/(admin)/gestion/entrar/accion
 import { LARGO_MINIMO_DE_CLAVE } from "@/dominio/claves";
 import { Boton } from "@/ui/Boton";
 import { Marca } from "@/ui/Marca";
+import { sinVaciar } from "@/ui/sinVaciar";
 
 // **Letra de 16 en el teléfono.** Con menos, Safari en el iPhone agranda la
 // página entera al tocar el campo y no la vuelve a achicar: se entraba a
@@ -181,7 +182,12 @@ function Estreno({
 
   return (
     <Marco titulo="Primera vez">
-      <form action={mandar} className="mt-6 flex flex-col gap-4">
+      {/* **Sin `action`, para no borrar lo escrito.** Son cinco campos —correo,
+          nombre, código y la contraseña dos veces— y cualquier rechazo los
+          dejaba todos en blanco: errar una letra al repetir la contraseña
+          obligaba a escribir los cinco de nuevo, código incluido, que hay que
+          ir a buscar al correo. Ver `sinVaciar`. */}
+      <form onSubmit={sinVaciar(mandar)} className="mt-6 flex flex-col gap-4">
         <input type="hidden" name="volver" value={volver} />
 
         <label className="flex flex-col gap-1.5">
@@ -291,7 +297,9 @@ export function Restablecer({ token }: { token: string }) {
 
   return (
     <Marco titulo="Contraseña nueva">
-      <form action={mandar} className="mt-8 flex flex-col gap-4">
+      {/* Las dos contraseñas se borraban juntas cuando no coincidían, que es
+          justo el rechazo más común de esta pantalla. */}
+      <form onSubmit={sinVaciar(mandar)} className="mt-8 flex flex-col gap-4">
         <input type="hidden" name="t" value={token} />
 
         <label className="flex flex-col gap-1.5">

@@ -20,7 +20,7 @@
 // Cada fila sigue siendo un formulario suelto: se guarda una persona sin tocar
 // las demás, y un error de una no borra lo que se estaba escribiendo en otra.
 
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import {
   darDeAlta,
   editarDelEquipo,
@@ -29,6 +29,7 @@ import {
   reiniciarClaveDePersona,
 } from "@/app/(admin)/gestion/acciones";
 import { Copiar } from "@/ui/Copiar";
+import { sinVaciar } from "@/ui/sinVaciar";
 import type { Persona } from "@/lib/equipo";
 import {
   laDaElRol,
@@ -56,23 +57,6 @@ const BOTON =
 
 const MARCA = "mt-1 text-micro font-extrabold uppercase tracking-wider";
 
-/**
- * Manda el formulario a la acción sin que React lo vacíe.
- *
- * **Con `<form action>`, React devuelve cada campo a su valor de entrada
- * antes de mandar, salga bien o mal.** Con un error del servidor, la ficha
- * quedaba a medias: el correo y los clientes tildados volvían a lo de antes y
- * el rol, que se sigue en pantalla, quedaba en lo nuevo. Corregir el correo y
- * guardar de nuevo grababa esa mezcla, un alcance que nadie eligió. Mandado a
- * mano, lo escrito queda tal cual; cuando sale bien, la ficha se cierra igual.
- */
-function sinVaciar(accion: (datos: FormData) => void) {
-  return (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const datos = new FormData(e.currentTarget);
-    startTransition(() => accion(datos));
-  };
-}
 
 export function FilaDePersona({
   persona,
@@ -399,28 +383,32 @@ function ElegirClientes({
           Solo estos
         </label>
 
-        {!todos && (
-          <ul className="mt-2 grid gap-1.5 pl-6 sm:grid-cols-2">
-            {clientes.length === 0 ? (
-              <li className="text-menudo text-apagado">Todavía no hay clientes.</li>
-            ) : (
-              clientes.map((c) => (
-                <li key={c.id}>
-                  <label className="flex items-center gap-2 text-menudo">
-                    <input
-                      type="checkbox"
-                      name="cliente"
-                      value={c.id}
-                      defaultChecked={elegidos !== "todos" && elegidos.includes(c.id)}
-                      className="h-4 w-4 shrink-0 accent-[var(--color-acento)]"
-                    />
-                    <span className="min-w-0 truncate">{c.nombre}</span>
-                  </label>
-                </li>
-              ))
-            )}
-          </ul>
-        )}
+        {/* **La lista se esconde, no se desmonta.** Con «Todos» desaparecía
+            del árbol, y lo tildado vive en el DOM: tocar «Todos» para ver qué
+            pasaba y volver borraba la selección entera, que en una agencia con
+            diez clientes son diez clics de nuevo. Apagados no se mandan, así
+            que «Todos» sigue queriendo decir todos. */}
+        <ul hidden={todos} className="mt-2 grid gap-1.5 pl-6 sm:grid-cols-2">
+          {clientes.length === 0 ? (
+            <li className="text-menudo text-apagado">Todavía no hay clientes.</li>
+          ) : (
+            clientes.map((c) => (
+              <li key={c.id}>
+                <label className="flex items-center gap-2 text-menudo">
+                  <input
+                    type="checkbox"
+                    name="cliente"
+                    value={c.id}
+                    disabled={todos}
+                    defaultChecked={elegidos !== "todos" && elegidos.includes(c.id)}
+                    className="h-4 w-4 shrink-0 accent-[var(--color-acento)]"
+                  />
+                  <span className="min-w-0 truncate">{c.nombre}</span>
+                </label>
+              </li>
+            ))
+          )}
+        </ul>
       </fieldset>
   );
 }

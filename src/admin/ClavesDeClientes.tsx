@@ -150,6 +150,10 @@ function UnaClave({ cliente }: { cliente: ClienteConClave }) {
       {/* ------------------------------- Ver ----------------------------- */}
       {modo === "ver" &&
         (revelada === null ? (
+          /* **Con `action`, así se borra lo escrito, y acá está bien.** Es la
+             contraseña de quien está mirando: si salió mal, se escribe de
+             nuevo, igual que en cualquier puerta. Ver `@/ui/sinVaciar` para
+             los formularios donde borrar sí molesta. */
           <form action={verClave} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="clienteId" value={cliente.id} />
             <input

@@ -1046,6 +1046,51 @@ describe("las reglas del negocio no se escriben dos veces", () => {
   });
 });
 
+describe("un formulario rechazado no borra lo que la persona escribió", () => {
+  it("ningún formulario con campos se manda con `action={...}`", () => {
+    // **React vacía un formulario enviado con `action={...}` aunque la acción
+    // conteste que no.** Es a propósito del lado de React —el caso que tiene en
+    // mente es el que salió bien—, pero del lado de quien escribe se ve así:
+    // aparece «las contraseñas no coinciden» y los campos quedan en blanco, así
+    // que hay que escribir todo de nuevo para arreglar una letra. En la primera
+    // entrada eran cinco campos, el código de alta incluido, que hay que ir a
+    // buscar al correo.
+    //
+    // Se arregló tres veces —en la ficha de una persona, en el alta y en la
+    // puerta del portal— y cada vez quedaron los demás formularios borrando,
+    // porque no se nota leyendo el archivo que no se tocó. `sinVaciar` lo
+    // resuelve y esto busca a quien no lo usa.
+    //
+    // **Un campo se da por salvado si es escondido, si es una contraseña o si
+    // está controlado** (`value={`). Los escondidos no los escribe nadie; los
+    // controlados viven en un `useState` y sobreviven solos; y una contraseña
+    // que salió mal se borra a propósito, igual que en cualquier puerta.
+    const FORMULARIO = /<form\b[^>]*\baction=\{[\s\S]*?<\/form>/g;
+    const CAMPO = /<(input|textarea|select)\b([\s\S]*?)\/?>/g;
+
+    const culpables = SIN_PRUEBAS.filter((f) => {
+      if (!esCliente(f)) return false;
+      const fuente = readFileSync(f, "utf8");
+      for (const form of fuente.match(FORMULARIO) ?? []) {
+        for (const campo of form.match(CAMPO) ?? []) {
+          const escondido = /type=["']hidden["']/.test(campo);
+          const contrasena = /type=["']password["']/.test(campo);
+          const controlado = /\bvalue=\{/.test(campo) && !escondido;
+          if (!escondido && !contrasena && !controlado) return true;
+        }
+      }
+      return false;
+    }).map(relativo);
+
+    expect(
+      culpables,
+      "Estos formularios tienen campos que una persona llena y se mandan con " +
+        "`action={...}`, así que un rechazo los borra. Usá " +
+        "`onSubmit={sinVaciar(accion)}` de @/ui/sinVaciar."
+    ).toEqual([]);
+  });
+});
+
 describe("el código de alta sale por correo, no por la pantalla", () => {
   it("nadie lo dibuja ni lo manda al navegador", () => {
     // **Estaba en claro en la fila de Admin**, con un botón de copiar: el
