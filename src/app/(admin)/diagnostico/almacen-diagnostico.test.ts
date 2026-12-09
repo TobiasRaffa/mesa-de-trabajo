@@ -5,8 +5,10 @@ vi.mock("@/lib/entorno", () => ({ variablesFaltantes: () => [] }));
 vi.mock("@/admin/datos/clientes", () => ({ misClientes: async () => [{ id: "cli1" }] }));
 vi.mock("@/lib/miniaturas", () => ({ urlDeMiniatura: () => "/m" }));
 vi.mock("@/lib/google", () => ({ listarCarpeta: vi.fn(), leerComentarios: vi.fn() }));
+vi.mock("@/lib/almacen/sonda", () => ({ sondearEsquema: vi.fn(async () => null) }));
 
 const { listarCarpeta, leerComentarios } = await import("@/lib/google");
+const { sondearEsquema } = await import("@/lib/almacen/sonda");
 const { default: Diagnostico } = await import("@/app/(admin)/diagnostico/page");
 
 let registrado: ReturnType<typeof vi.spyOn>;
@@ -41,5 +43,23 @@ describe("lo que la pantalla manda a buscar en los registros", () => {
     expect(registrado.mock.calls.flat().map(String).join(" ")).toContain(
       "insufficientPermissions"
     );
+  });
+});
+
+describe("la base por dentro", () => {
+  // **Que estén las variables no dice que la base esté lista.** Sin la 002 o
+  // la 003 la aplicación abre bien y falla al guardar; la pantalla tiene que
+  // mostrarlo con el mismo trato que los demás chequeos.
+  it("muestra lo que contestó la sonda del esquema", async () => {
+    vi.mocked(listarCarpeta).mockResolvedValue([]);
+    vi.mocked(sondearEsquema).mockResolvedValue([
+      { que: "La función guardar_varios", ok: false, detalle: "Falta: pegá 003_guardar_varios.sql." },
+    ]);
+
+    const pantalla = JSON.stringify(await Diagnostico());
+
+    expect(sondearEsquema).toHaveBeenCalled();
+    expect(pantalla).toContain("La función guardar_varios");
+    expect(pantalla).toContain("003_guardar_varios.sql");
   });
 });

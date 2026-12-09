@@ -8,16 +8,20 @@
 //      diario vive en el mismo proyecto de Supabase: si el proyecto se
 //      perdiera, se iría con él. Una copia acá afuera cubre eso.
 //
-//          node --env-file=.env.local supabase/restaurar-respaldo.mjs --bajar
-//          node --env-file=.env.local supabase/restaurar-respaldo.mjs --bajar 2026-09-23
+//          node --env-file=.env.migracion supabase/restaurar-respaldo.mjs --bajar
+//          node --env-file=.env.migracion supabase/restaurar-respaldo.mjs --bajar 2026-09-23
 //
 //      Quedan en `respaldos/`, que no se sube al repositorio.
+//
+//      **Con `.env.migracion`, no con `.env.local`.** Los respaldos son de la
+//      base de producción, y `.env.local` apunta al Supabase de desarrollo: ahí
+//      no hay respaldos que bajar, y volver atrás ahí no arregla nada.
 //
 //   2. **Volver atrás** después de un error: mirar qué cambiaría y, si está
 //      bien, cargarlo.
 //
-//          node --env-file=.env.local supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz
-//          node --env-file=.env.local supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz --escribir
+//          node --env-file=.env.migracion supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz
+//          node --env-file=.env.migracion supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz --escribir
 //          ... --coleccion piezas --escribir     solo una colección
 //
 // **Por omisión no escribe nada**: muestra, colección por colección, cuántos
@@ -44,7 +48,7 @@ function credenciales() {
   if (!url || !llave) {
     console.error(
       "Faltan SUPABASE_URL y SUPABASE_SERVICE_KEY. Corrélo así, desde la carpeta del proyecto:\n" +
-        "  node --env-file=.env.local supabase/restaurar-respaldo.mjs ..."
+        "  node --env-file=.env.migracion supabase/restaurar-respaldo.mjs ..."
     );
     process.exit(1);
   }

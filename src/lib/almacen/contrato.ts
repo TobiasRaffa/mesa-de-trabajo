@@ -67,6 +67,12 @@ export type Coleccion<T> = {
    * tiene que quedar; devolver `undefined` lo borra. Devuelve lo que quedó
    * guardado.
    *
+   * **Devolver lo mismo que recibió no escribe nada**, y en particular
+   * devolver `undefined` cuando recibió `undefined` no borra. Importa por lo
+   * que no valida: `como` lo recibe como `undefined` —no sabe leerlo—, y quien
+   * quería no tocar nada («si no está, dejalo») terminaba borrando una fila
+   * que existía. Los tres almacenes lo cumplen igual: ver `sinCambios`.
+   *
    * **`como` tiene que poder correr más de una vez.** En Supabase, si alguien
    * ganó la carrera, se vuelve a leer y se vuelve a llamar con lo nuevo. Así
    * que no puede mandar un correo, ni escribir en otro lado, ni contar nada
@@ -77,6 +83,17 @@ export type Coleccion<T> = {
     como: (actual: T | undefined) => T | undefined
   ): Promise<T | undefined>;
 };
+
+/**
+ * Si lo que devolvió `como` es lo mismo que recibió.
+ *
+ * Se compara contra una copia **sacada antes de llamarlo**, y no por
+ * referencia: un `como` que cambia el objeto en el lugar y lo devuelve sí
+ * cambió algo, aunque sea el mismo objeto.
+ */
+export function sinCambios(antes: string | undefined, nuevo: unknown): boolean {
+  return antes === JSON.stringify(nuevo);
+}
 
 /** Un solo documento suelto: el secreto de las galletas, las marcas de leído. */
 export type Documento<T> = {

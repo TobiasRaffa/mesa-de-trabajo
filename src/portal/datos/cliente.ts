@@ -24,17 +24,17 @@ import {
   type Vista,
 } from "@/lib/ajustes";
 import { comoFirmaElEquipo } from "@/lib/equipo";
-import { destrabarExtras, estadosDe, type EstadoDePieza } from "@/lib/piezas";
+import { destrabarLasQueYaPueden, estadosDe, type EstadoDePieza } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
 import { fechaDeDia, publicacionesDe } from "@/lib/publicaciones";
 import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
 import { clientePorId } from "@/lib/clientes";
-import { clienteDeCarpeta } from "@/lib/carpetas";
 import { calcularVencimiento } from "@/lib/fechas";
 import { plazosDe, plazoQueCorre, todosLosPlazos } from "@/lib/plazos";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 import { vueltasQueCorren } from "@/dominio/vueltas";
+import { esMostrable } from "@/lib/entregable";
 
 /** Una vuelta anterior de la misma pieza. */
 export type VersionDePieza = {
@@ -119,6 +119,13 @@ export type PortalDeCliente = {
   carpetas: CarpetaDeTrabajo[];
   rondasIncluidas: number;
   rondasExtra: number;
+  /**
+   * **Drive no contestó todo y puede faltar algo.** Una subcarpeta que no
+   * contesta no tumba el portal —se pierde esa rama, no la pantalla—, pero
+   * perderla callados le mostraba al cliente menos trabajo del que hay, como
+   * si no existiera. Con esto la pantalla lo dice en un renglón.
+   */
+  incompleto?: true;
 };
 
 /**
@@ -129,8 +136,9 @@ export type PortalDeCliente = {
  * prometer una ronda que la acción iba a rechazar.
  */
 
-/** Solo se muestran las imágenes y los PDF: el resto no se puede revisar. */
-const MOSTRABLES = /^(image\/|application\/pdf$)/;
+// Qué se puede mostrar vive en `@/lib/entregable`, y `vueltaALaVista` —con lo
+// que la acción de aprobar pregunta qué archivo tenía delante el cliente— usa
+// la misma regla.
 
 /**
  * Hasta dónde se baja buscando carpetas.
@@ -153,6 +161,8 @@ const HONDURA = 6;
 type Lecturas = {
   ajustes: (id: string) => AjustesDeCarpeta;
   plazos: Record<string, number>;
+  /** Se prende si alguna rama de Drive no contestó: ver `incompleto`. */
+  faltoAlgo: boolean;
 };
 
 /**
@@ -215,11 +225,13 @@ async function carpetasVisiblesBajo(
         [...ancestros, hija.id],
         dias,
         lecturas
-      ).catch(
+      ).catch(() => {
         // Una subcarpeta que Drive no contesta no puede tumbar la pantalla
-        // entera: se pierde esa rama, no el portal.
-        () => []
-      );
+        // entera: se pierde esa rama, no el portal. **Pero se anota**, para
+        // que la pantalla diga que puede faltar algo.
+        lecturas.faltoAlgo = true;
+        return [];
+      });
       return [{ ...hija, camino: suCamino, ancestros, dias }, ...nietas];
     })
   );
@@ -247,18 +259,7 @@ export async function portalDelCliente(
     lectorDeAjustes(),
     todosLosPlazos(),
   ]);
-  const lecturas: Lecturas = { ajustes, plazos };
-
-  // Lo que esperaba una revisión adicional y, con las vueltas de ahora, ya tiene
-  // una incluida, se destraba antes de mostrar nada (ver `destrabarExtras`).
-  // Es lo que cubre a las que quedaron así cuando cambió el valor de siempre.
-  if (laFicha) {
-    await destrabarExtras(
-      async (carpetaId) => (await clienteDeCarpeta(carpetaId, { comoAgencia: true }))?.id === raiz,
-      vueltasQueCorren(laFicha.vueltasIncluidas),
-      "La aplicación"
-    );
-  }
+  const lecturas: Lecturas = { ajustes, plazos, faltoAlgo: false };
 
   // Cómo firma el equipo en Drive, para no copiarle al cliente lo que escribió
   // el equipo. Se lee una vez, la primera que haga falta, y no una por carpeta.
@@ -350,7 +351,24 @@ export async function portalDelCliente(
       for (const adelantada of [publicacionesDe(identidades), plazosDe(identidades)]) {
         adelantada.catch(() => undefined);
       }
-      const deLaBase = await estadosDe(carpeta.id, conArchivos);
+      const leidos = await estadosDe(carpeta.id, conArchivos);
+
+      // Lo que esperaba una revisión adicional y, con las vueltas de ahora, ya
+      // tiene una incluida, se destraba antes de mostrarlo. Es lo que cubre a
+      // las que quedaron así cuando cambió el valor de siempre.
+      //
+      // **Solo con lo que esta carpeta ya leyó, y sin escribir si no cambia
+      // nada.** Antes se recorrían las trabadas de todas las cuentas en cada
+      // visita, antes de mostrar nada: ver `destrabarLasQueYaPueden`.
+      const deLaBase =
+        laFicha && !entregas
+          ? await destrabarLasQueYaPueden(
+              carpeta.id,
+              leidos,
+              vueltasQueCorren(laFicha.vueltasIncluidas),
+              "La aplicación"
+            )
+          : leidos;
       const [dias, propios] = await Promise.all([
         publicacionesDe(identidades),
         plazosDe(identidades),
@@ -378,7 +396,10 @@ export async function portalDelCliente(
         lasFirmas,
         // Las vueltas que se acordaron con este cliente: copiar un comentario
         // puede gastar una.
-        vueltasQueCorren(laFicha?.vueltasIncluidas)
+        vueltasQueCorren(laFicha?.vueltasIncluidas),
+        // El portal no muestra lo «sin copiar»: alcanza con preguntar por lo
+        // que todavía puede volverse un pedido, y no por todo el historial.
+        { soloLoQuePuedeDevolver: true }
       );
 
       // En «Entregas finales» todo está aprobado por definición: llegó ahí
@@ -430,7 +451,7 @@ export async function portalDelCliente(
         .map((pieza, i) => ({
           pieza,
           suya: identidades[i],
-          visibles: pieza.versiones.filter((v) => MOSTRABLES.test(v.archivo.mimeType)),
+          visibles: pieza.versiones.filter((v) => esMostrable(v.archivo.mimeType)),
         }))
         .filter(
           ({ pieza, suya, visibles }) =>
@@ -563,5 +584,6 @@ export async function portalDelCliente(
       .sort((a, b) => Number(a.clase === "entregas") - Number(b.clase === "entregas")),
     rondasIncluidas: vueltasQueCorren(laFicha?.vueltasIncluidas),
     rondasExtra: 0,
+    ...(lecturas.faltoAlgo ? { incompleto: true as const } : {}),
   };
 }

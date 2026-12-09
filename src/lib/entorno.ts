@@ -43,6 +43,44 @@ const REQUERIDAS_EN_INTERNET: VariableRequerida[] = [
 ];
 
 /**
+ * Si esto corre en Netlify, al compilar **o** al atender un pedido.
+ *
+ * **`NETLIFY` solo existe mientras se compila.** Las funciones que atienden
+ * los pedidos no la reciben, así que todo freno que la miraba —«en internet
+ * sin Supabase no se arranca»— actuaba en la compilación y en ejecución
+ * dejaba pasar cualquier cosa. En ejecución Netlify pone `SITE_ID` (el
+ * identificador del sitio): con las dos se cubren los dos momentos.
+ */
+export function enNetlify(): boolean {
+  return Boolean(process.env.NETLIFY?.trim() || process.env.SITE_ID?.trim());
+}
+
+/** Cuántos caracteres tiene que tener, como mínimo, `SECRETO_DE_SESION`. */
+export const LARGO_MINIMO_DEL_SECRETO = 32;
+
+/**
+ * Qué pasa con `SECRETO_DE_SESION`: `"falta"`, `"corto"` o `"bien"`.
+ *
+ * Vive acá y no en `acceso.ts` para que la compilación y la firma de las
+ * galletas midan con la misma vara: si una dijera «corto» y la otra no, la
+ * aplicación compilaría con un secreto que después no usa.
+ */
+export function estadoDelSecreto(): "falta" | "corto" | "bien" {
+  const secreto = process.env.SECRETO_DE_SESION?.trim();
+  if (!secreto) return "falta";
+  return secreto.length >= LARGO_MINIMO_DEL_SECRETO ? "bien" : "corto";
+}
+
+/** El error de un secreto corto: el mismo texto al compilar y al firmar. */
+export function errorDeSecretoCorto(): Error {
+  return new Error(
+    `SECRETO_DE_SESION tiene que tener ${LARGO_MINIMO_DEL_SECRETO} caracteres o más. ` +
+      "Generá uno nuevo (el comando está en DESPLIEGUE.md) y cargalo en Netlify " +
+      "o en .env.production.local, según dónde corra."
+  );
+}
+
+/**
  * Corta la compilación si falta algo que en internet no puede faltar.
  *
  * Es el mismo freno que impide desplegar sin Supabase, y por el mismo motivo:
@@ -50,7 +88,16 @@ const REQUERIDAS_EN_INTERNET: VariableRequerida[] = [
  * usándolo. Falla acá, que es cuando todavía no hay nadie.
  */
 export function revisarLoQueInternetExige(): void {
-  if (!process.env.NETLIFY) return;
+  // **Un secreto corto, en producción, no arranca: ni en Netlify ni en la PC.**
+  // Antes se ignoraba sin decir nada y se firmaba con el que la aplicación
+  // había guardado: quien lo cargó creía que las galletas se firmaban con el
+  // suyo, y en internet cada máquina terminaba usando otro. Mejor que falle
+  // acá, con el motivo, que descubrirlo con los clientes rebotando.
+  if (process.env.NODE_ENV === "production" && estadoDelSecreto() === "corto") {
+    throw errorDeSecretoCorto();
+  }
+
+  if (!enNetlify()) return;
 
   // **El sitio del portal no lleva la llave de la agencia, a propósito.** Sin
   // ella, ninguna galleta de gestión puede valer ahí, ni en las rutas de

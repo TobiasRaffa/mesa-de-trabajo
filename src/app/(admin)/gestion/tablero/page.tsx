@@ -50,6 +50,16 @@ export default async function TableroPagina() {
 
   return (
     <main className={PANTALLA}>
+      {/* Si Drive no contestó algún cliente o alguna carpeta, se dice: callado,
+          el tablero mostraba menos trabajo del que hay como si fuera todo. */}
+      {tablero.incompleto && (
+        <p
+          role="status"
+          className="mb-4 border-l-4 border-espera-borde bg-espera-tenue px-4 py-2 text-normal font-semibold text-espera"
+        >
+          Drive no contestó todo: puede faltar algo. Recargá en un rato.
+        </p>
+      )}
       {/* **El encabezado y el cartel de vencidos los dibuja el tablero.** Acá
           no se sabe qué filtro hay puesto, y las cifras de arriba tienen que
           hablar de lo que se está viendo: con «Solo los míos» puesto, esta

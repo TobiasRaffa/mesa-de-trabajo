@@ -16,17 +16,16 @@
 // con la pieza, la entrega y de qué clase fue, y con eso anotado no vuelve a
 // salir. Una entrega nueva de la misma pieza es otra entrega, y avisa de nuevo.
 
-import { coleccion } from "@/lib/almacen";
 import { avisar } from "@/lib/avisar";
 import type { ClaseDeAviso } from "@/lib/avisos";
 import { calcularAviso, medianocheDeHoy } from "@/lib/fechas";
-
-type Recordatorio = { cuando: string };
-
-const esRecordatorio = (v: unknown): v is Recordatorio =>
-  Boolean(v) && typeof v === "object" && typeof (v as Recordatorio).cuando === "string";
-
-const almacen = coleccion<Recordatorio>("recordatorios", esRecordatorio);
+// Las marcas viven aparte para que `piezas.ts` las pueda mudar sin importar
+// `avisar`: ver `marcasDeRecordatorios.ts`.
+import {
+  barrerMarcasViejas,
+  marcas as almacen,
+  VIDA_DE_UNA_MARCA_MS,
+} from "@/lib/marcasDeRecordatorios";
 
 /** Las dos clases que salen de acá, y de ningún otro lado. */
 export type ClaseDeRecordatorio = Extract<ClaseDeAviso, "por_vencer" | "vencio">;
@@ -68,6 +67,12 @@ export function recordatorioQueToca(
   const entregada = new Date(pieza.entregadaEl);
   if (Number.isNaN(entregada.getTime())) return null;
 
+  // **Una entrega de hace más de noventa días ya no avisa.** Un «se cumplió el
+  // plazo» de hace tres meses no le sirve a nadie, y es lo que permite borrar
+  // las marcas viejas sin que el aviso vuelva a salir (ver
+  // `VIDA_DE_UNA_MARCA_MS`).
+  if (ahora.getTime() - entregada.getTime() > VIDA_DE_UNA_MARCA_MS) return null;
+
   // **Vencido es desde el día siguiente, contado en Buenos Aires.** Comparaba
   // instantes: el aviso de que se cumplió el plazo salía a la hora exacta de
   // la entrega, mientras el tablero y el portal todavía decían «vence hoy», y
@@ -77,6 +82,8 @@ export function recordatorioQueToca(
   return null;
 }
 
+// La pieza va primero en la clave: `mudarRecordatorios` busca por ese
+// comienzo cuando la pieza cambia de identidad.
 const clave = (pieza: PiezaConPlazo, clase: ClaseDeRecordatorio) =>
   `${pieza.piezaId}::${pieza.entregadaEl}::${clase}`;
 
@@ -132,12 +139,24 @@ export async function recordarSiHaceFalta(
     // aviso de que algo venció no se volvía a intentar nunca. Se mira lo que
     // contesta `avisar` y no si lanzó: `avisar` nunca lanza, así que un
     // `catch` acá no corría jamás.
-    if (!(await avisar({ clase, ...donde, detalle: pieza.detalle }))) {
+    // Con la pieza, para que le llegue a quien la lleva si tiene a alguien
+    // puesto, y no solo a quien lleva la carpeta.
+    if (!(await avisar({ clase, ...donde, detalle: pieza.detalle, piezaId: pieza.piezaId }))) {
       await almacen.borrar(id).catch(() => undefined);
       return null;
     }
+
+    // Acá es donde la colección crece —se acaba de escribir una marca—, así
+    // que acá se poda, de vez en cuando. Con el `ahora` de este aviso y no con
+    // el reloj: es el mismo tiempo con el que se decidió qué avisar.
+    await barrerMarcasViejas(ahora.getTime());
     return clase;
-  } catch {
+  } catch (error) {
+    // **Tragado, pero no en silencio.** Un recordatorio que no sale no puede
+    // tirar abajo el tablero; pero sin esta línea, una base que no contesta
+    // se veía como «no había nada que avisar», y el aviso de un plazo vencido
+    // no salía nunca sin que nadie supiera por qué.
+    console.error(`[recordatorios] No se pudo mandar «${clase}» de ${pieza.piezaId}:`, error);
     return null;
   }
 }

@@ -16,7 +16,7 @@
 
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Almacen, Coleccion, Documento } from "@/lib/almacen/contrato";
+import { sinCambios, type Almacen, type Coleccion, type Documento } from "@/lib/almacen/contrato";
 
 const CARPETA = path.join(process.cwd(), "datos");
 
@@ -163,7 +163,13 @@ export const enArchivos: Almacen = {
         return enFila(archivo, async () => {
           const actual = await crudo();
           const anterior = actual[id];
-          const nuevo = como(valido(anterior) ? anterior : undefined);
+          const recibido = valido(anterior) ? anterior : undefined;
+          const antes = JSON.stringify(recibido);
+          const nuevo = como(recibido);
+          // Lo mismo que recibió: no se escribe. Sin esto, un documento que no
+          // valida llegaba como `undefined`, `como` devolvía `undefined` para
+          // no tocar nada, y eso lo borraba del disco.
+          if (sinCambios(antes, nuevo)) return nuevo;
           if (nuevo === undefined) delete actual[id];
           else actual[id] = nuevo;
           await escribirCrudo(archivo, actual);

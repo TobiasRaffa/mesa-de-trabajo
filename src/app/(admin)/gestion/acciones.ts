@@ -26,7 +26,10 @@ import { revalidatePath } from "next/cache";
 import {
   cambiarAjustesDe,
   esCarpetaReservada,
+  escondidosEntre,
   linkDeCarpeta,
+  otroLinkDeCarpeta,
+  renovarLinksQueYaHay,
   type Vista,
   mostrarUOcultar,
 } from "@/lib/ajustes";
@@ -49,7 +52,9 @@ import {
   type Cliente,
 } from "@/admin/datos/clientes";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
-import { diasValidos, plazoDe, plazoQueCorre, ponerPlazo } from "@/lib/plazos";
+import { diasValidos, plazoQueCorre, plazosDe, ponerPlazo } from "@/lib/plazos";
+import { esEntregable } from "@/lib/entregable";
+import { cadenaHasta } from "@/lib/permisos";
 import {
   habilitarCliente,
   mostrarDriveA,
@@ -284,6 +289,23 @@ export async function renovarLinkDeCliente(_previo: unknown, formulario: FormDat
   }
 
   await renovarLink(clienteId);
+
+  // **Y los de sus carpetas.** El botón promete que el link viejo deja de
+  // funcionar en el acto, y un link de carpeta es otra puerta al mismo
+  // portal: renovando solo el del cliente, el de «Calendario septiembre» que
+  // se reenvió a quien no correspondía seguía abriendo. Solo las de primer
+  // nivel, que son las únicas que pueden tener link (ver `pedirLinkDeCarpeta`).
+  try {
+    await renovarLinksQueYaHay((await subcarpetasDe(clienteId)).map((c) => c.id));
+  } catch {
+    revalidatePath("/gestion", "layout");
+    return {
+      ok: false as const,
+      motivo:
+        "El link del cliente es nuevo, pero no pude renovar los de sus carpetas. " +
+        "Probá de nuevo.",
+    };
+  }
   revalidatePath("/gestion", "layout");
   return { ok: true as const };
 }
@@ -454,6 +476,30 @@ export async function pedirLinkDeCarpeta(carpetaId: string): Promise<
   }
 }
 
+/**
+ * Le da un link nuevo a una carpeta: el viejo deja de abrir en el acto.
+ *
+ * Es lo mismo que «Renovar link» del cliente, para una carpeta sola: el link
+ * de «Calendario septiembre» que se le reenvió a quien no correspondía no se
+ * podía cortar sin cortarle el portal entero al cliente —y ni siquiera así—.
+ */
+export async function renovarLinkDeCarpeta(carpetaId: string): Promise<
+  { ok: true; token: string } | { ok: false; motivo: string }
+> {
+  if (!(await puedoAlgunaDe(EN_CLIENTES))) return NO_ES_TUYO;
+  // Las mismas que pueden tener link: las de primer nivel, de trabajo.
+  if (!(await misCarpetas()).has(carpetaId) || !(await esCarpetaDeTrabajoMia(carpetaId))) {
+    return { ok: false, motivo: "Esa carpeta no está adentro de la de un cliente." };
+  }
+  try {
+    // Sin volver a dibujar gestión entera, como `pedirLinkDeCarpeta`: el link
+    // lo muestra la configuración con lo que contesta esto.
+    return { ok: true, token: await otroLinkDeCarpeta(carpetaId) };
+  } catch {
+    return { ok: false, motivo: "No pude renovar el link." };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Calendario
 
@@ -567,8 +613,12 @@ export async function escribirComoAgencia(
       limpio
     );
     // La agencia leyó lo que había cuando contestó.
+    //
+    // **Sin volver a dibujar gestión entera.** Revalidar el layout rehacía
+    // cada pantalla de atrás con Drive en cada mensaje: la respuesta esperaba
+    // a Drive, y si Drive fallaba el chat se desmontaba con lo escrito. Los
+    // números los pone al día el chat al cerrarse.
     await marcarLeido("agencia", clienteId);
-    revalidatePath("/gestion", "layout");
     return { ok: true, mensajes };
   } catch {
     return { ok: false, motivo: "No pudimos guardar el mensaje. Probá de nuevo." };
@@ -632,8 +682,8 @@ export async function entregarCarpeta(
    * acordarse de volver a cambiarlo después; escribirlo acá es decirlo cuando
    * se está pensando.
    *
-   * Queda guardado donde corresponde —en la pieza si se entrega una sola, en
-   * la carpeta si se entrega la tanda— y de ahí en más corre solo.
+   * Queda guardado en cada pieza que se entrega, y en nada más: guardarlo en
+   * la carpeta le cambiaba el plazo a lo que el cliente ya estaba revisando.
    */
   dias?: number
 ): Promise<
@@ -652,6 +702,10 @@ async function entregarLaCarpeta(
   | { ok: true; entregadas: number; avisar: ParaAvisar | null }
   | { ok: false; motivo: string }
 > {
+  if (dias !== undefined && !diasValidos(dias)) {
+    return { ok: false, motivo: "Los días tienen que ir de 1 a 30." };
+  }
+
   // **De qué cliente es, una sola vez.** Se preguntaba al entrar —«¿es mía?»—
   // y otra vez al final para avisar, que es la misma pregunta.
   const cliente = await clienteDeMiCarpetaDeTrabajo(carpetaId);
@@ -660,8 +714,12 @@ async function entregarLaCarpeta(
   }
 
   let agrupadas;
+  let escondidos: Set<string>;
   try {
     agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
+    escondidos = await escondidosEntre(
+      agrupadas.flatMap((p) => p.versiones.map((v) => v.archivo.id))
+    );
   } catch {
     return { ok: false, motivo: "No pude leer la carpeta en Drive." };
   }
@@ -676,15 +734,25 @@ async function entregarLaCarpeta(
   const archivoDe = new Map(
     conArchivos.map((p, i) => [p.id, agrupadas[i].versiones.at(-1)?.archivo.id])
   );
+  // **Solo se entrega lo que el cliente va a ver.** El portal no muestra lo
+  // escondido ni lo que no es imagen o PDF; entregarlo igual le arrancaba el
+  // plazo a algo que no tiene delante, le mandaba recordatorios y el mensaje
+  // le contaba piezas de más (ver `esEntregable`).
+  const lasVe = new Set(
+    conArchivos.filter((_, i) => esEntregable(agrupadas[i], escondidos)).map((p) => p.id)
+  );
+
+  if (soloEsta && estados[soloEsta] && !lasVe.has(soloEsta)) {
+    return { ok: false, motivo: "Esa pieza el cliente no la ve." };
+  }
 
   // **Primero se mira si hay algo para entregar, y recién después se guarda el
-  // plazo.** Guardar el plazo de una carpeta borra los propios de lo que tiene
-  // adentro; hacerlo antes de saber si había algo para entregar dejaba esos
-  // plazos borrados y contestaba «no hay nada sin entregar». La comprobación de
-  // verdad sigue adentro de cada transición; esto solo evita el efecto inútil.
+  // plazo.** Guardarlo antes de saber si había algo dejaba un plazo cambiado y
+  // contestaba «no hay nada sin entregar». La comprobación de verdad sigue
+  // adentro de cada transición; esto solo evita el efecto inútil.
   const entregable = (id: string) => {
     const e = estados[id];
-    if (!e) return false;
+    if (!e || !lasVe.has(id)) return false;
     if (!soloEsta && !hayAlgoParaEntregar(e.estado, versionDe.get(id) ?? 0, e.versionEntregada)) {
       return false;
     }
@@ -698,7 +766,11 @@ async function entregarLaCarpeta(
       { tipo: "entregar" }
     ).ok;
   };
-  if (!Object.keys(estados).some((id) => (!soloEsta || id === soloEsta) && entregable(id))) {
+  // Entregar de a una: el resto de la carpeta se queda donde está.
+  const aEntregar = Object.keys(estados).filter(
+    (id) => (!soloEsta || id === soloEsta) && entregable(id)
+  );
+  if (aEntregar.length === 0) {
     return {
       ok: false,
       motivo: soloEsta
@@ -707,20 +779,45 @@ async function entregarLaCarpeta(
     };
   }
 
+  // **Todo lo que se lee para avisar, antes de escribir nada.** El plazo y el
+  // nombre se buscaban después de entregar: si la base o Drive fallaban ahí,
+  // la entrega ya estaba hecha y la pantalla mostraba un error —o la página de
+  // error entera—, y quien entregaba volvía a apretar sobre algo ya entregado.
+  // Leídos antes, un fallo frena todo sin haber tocado nada.
+  //
+  // **El plazo sale de la herencia entera, escalón por escalón.** Se miraban
+  // tres —la pieza, la carpeta y el cliente— y una subcarpeta como «Banners /
+  // Septiembre» se salteaba a «Banners»: el mensaje prometía los días del
+  // cliente donde corrían los de la carpeta del medio. Es la misma cadena que
+  // usan el tablero y el portal.
+  let diasQueCorren: number;
+  try {
+    diasQueCorren = dias ?? (await plazoDesde(soloEsta, carpetaId, cliente.id));
+  } catch {
+    return { ok: false, motivo: "No pude leer el plazo. Probá de nuevo." };
+  }
+
+  let nombre = "una carpeta";
+  try {
+    nombre = (await datosDeCarpeta(carpetaId)).name;
+  } catch {}
+
   // El plazo se guarda **antes** de entregar: el vencimiento se calcula desde
   // la fecha de entrega con los días que corren, y si se guardara después la
   // primera pantalla que mire vería el plazo viejo.
+  //
+  // **En lo que se entrega, y en nada más.** Se guardaba en la carpeta, y
+  // poner el plazo de una carpeta borra lo puesto debajo: entregar la tanda
+  // nueva con dos días le cambiaba el plazo a la pieza que el cliente ya
+  // estaba revisando con siete, y a las subcarpetas. Los días que se eligen
+  // acá son «para esto»: van en cada pieza que sale, y lo demás queda como
+  // estaba.
   if (dias !== undefined) {
-    // Se reusa la acción que ya existe y no se escribe el plazo a mano: es la
-    // que sabe que poner un plazo en una carpeta tiene que dejar heredando a
-    // sus piezas. Escrito dos veces, una de las dos se olvida de eso.
-    const puesto = await guardarDiasDeRevision(
-      soloEsta ? "archivo" : "carpeta",
-      soloEsta ?? carpetaId,
-      dias,
-      carpetaId
-    );
-    if (!puesto.ok) return { ok: false, motivo: puesto.motivo };
+    try {
+      await Promise.all(aEntregar.map((id) => ponerPlazo(id, dias)));
+    } catch {
+      return { ok: false, motivo: "No pude guardar el plazo. No se entregó nada." };
+    }
   }
 
   const ahora = new Date().toISOString();
@@ -736,10 +833,11 @@ async function entregarLaCarpeta(
   //
   // **Todas a la vez.** Cada pieza es un documento aparte y ninguna mira a otra,
   // así que entregarlas en fila era sumar los viajes a la base de cada una.
-  // Entregar de a una: el resto de la carpeta se queda donde está.
-  const aEntregar = Object.keys(estados).filter((id) => !soloEsta || id === soloEsta);
-
-  const hechos = await Promise.all(aEntregar.map((id) =>
+  //
+  // **Y una que falla no se lleva a las demás.** Con `Promise.all`, un error
+  // de la base en una pieza tiraba la acción entera con las otras ya
+  // entregadas: el cliente las tenía y la pantalla decía que no.
+  const hechos = await Promise.allSettled(aEntregar.map((id) =>
     cambiarPieza<string>(carpetaId, id, (guardada) => {
       // **Entregar la tanda no arrastra lo que no tiene nada nuevo.** Una pieza
       // que el cliente devolvió con cambios está de nuestro lado, pero hasta
@@ -797,43 +895,26 @@ async function entregarLaCarpeta(
       };
     })
   ));
-  const cuantas = hechos.filter((cambio) => "pieza" in cambio).length;
+  const cuantas = hechos.filter(
+    (h) => h.status === "fulfilled" && "pieza" in h.value
+  ).length;
 
   if (cuantas === 0) {
     return {
       ok: false,
-      motivo: soloEsta
-        ? "Esa pieza no está para entregar."
-        : "No hay nada sin entregar en esta carpeta.",
+      motivo: hechos.some((h) => h.status === "rejected")
+        ? "No se pudo guardar la entrega. Probá de nuevo."
+        : soloEsta
+          ? "Esa pieza no está para entregar."
+          : "No hay nada sin entregar en esta carpeta.",
     };
   }
 
-  // El aviso va después de guardar: si el correo falla, la entrega vale igual.
-  //
-  // **El plazo que de verdad corre para lo que se entregó.** Entregando una
-  // pieza sola se pasaba el de la carpeta: si esa pieza tiene el suyo propio
-  // —dos días donde la carpeta tiene siete— el mensaje que se le copia al
-  // cliente le prometía siete, y lo que se guardó en la pieza eran dos. El
-  // plazo se hereda escalón por escalón, así que hay que preguntar desde el
-  // nivel donde se entregó. Los tres escalones salen juntos, mientras se avisa:
-  // ninguno depende de los otros ni del aviso.
-  const losPlazos = Promise.all([
-    plazoDe(soloEsta ?? carpetaId),
-    soloEsta ? plazoDe(carpetaId) : undefined,
-    plazoDe(cliente.id),
-  ]);
-  // Se la espera más abajo; si falla antes, que no quede un rechazo suelto.
-  losPlazos.catch(() => undefined);
-
-  let nombre = "una carpeta";
-  try {
-    nombre = (await datosDeCarpeta(carpetaId)).name;
-  } catch {}
-
-  // El aviso y la línea en la conversación, a la vez: son dos lugares
-  // distintos y ninguno espera al otro. Se espera a los dos antes de seguir,
-  // y si uno falla se cuenta igual que cuando iban en fila.
-  const anotados = await Promise.allSettled([
+  // De acá para abajo **nada puede tirar**: la entrega ya está guardada. El
+  // aviso y la línea en la conversación van a la vez —son dos lugares
+  // distintos y ninguno espera al otro— y si alguno falla, la entrega vale
+  // igual: contestar con un error haría que alguien vuelva a entregar.
+  await Promise.allSettled([
     avisar({
       clase: "entregamos",
       clienteId: cliente.id,
@@ -841,6 +922,9 @@ async function entregarLaCarpeta(
       carpetaId,
       carpeta: nombre,
       detalle: `${cuantas} ${cuantas === 1 ? "pieza" : "piezas"}`,
+      // De una sola pieza, le llega a quien la lleva aunque la carpeta la
+      // lleve otro.
+      piezaId: soloEsta,
     }),
     // Queda anotado en la conversación, que es donde el cliente después
     // pregunta «¿esto cuándo me lo mandaron?».
@@ -849,18 +933,37 @@ async function entregarLaCarpeta(
       `Se ${cuantas === 1 ? "entregó 1 pieza" : `entregaron ${cuantas} piezas`} en ${nombre}.`
     ),
   ]);
-  for (const r of anotados) if (r.status === "rejected") throw r.reason;
 
-  const [propio, deLaCarpeta, delCliente] = await losPlazos;
   const paraAvisar: ParaAvisar = {
     carpeta: nombre,
-    dias: plazoQueCorre(propio, deLaCarpeta, delCliente),
+    dias: diasQueCorren,
     token: cliente.token,
     telefono: cliente.telefono,
   };
 
   revalidatePath("/gestion", "layout");
   return { ok: true, entregadas: cuantas, avisar: paraAvisar };
+}
+
+/**
+ * Los días que corren desde un nivel, subiendo hasta el cliente.
+ *
+ * El primer escalón que tenga algo puesto es el que manda: la pieza si se
+ * entrega de a una, después cada carpeta del camino, después el cliente. Si
+ * Drive no contesta el camino, quedan los dos extremos, que es lo que se miraba
+ * antes.
+ */
+async function plazoDesde(
+  pieza: string | undefined,
+  carpetaId: string,
+  clienteId: string
+): Promise<number> {
+  const cadena = await cadenaHasta(carpetaId, clienteId);
+  const deCarpetas = cadena.length > 0 ? cadena : [carpetaId, clienteId];
+  const escalones = pieza ? [pieza, ...deCarpetas] : deCarpetas;
+  const puestos = await plazosDe(escalones);
+  const manda = escalones.find((id) => id in puestos);
+  return plazoQueCorre(manda ? puestos[manda] : undefined, undefined, undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -1026,6 +1129,33 @@ export async function reabrirPieza(
       }
     }
 
+    /**
+     * Si el archivo aprobado volvió a su carpeta desde «Entregas finales» sin
+     * que la aplicación supiera que estaba ahí.
+     */
+    let traidoAMano = false;
+    if (!estabaEnFinales && !archivoAprobado(cual.estado, cual.versiones, cual.archivoActual)) {
+      // **Lo movieron a finales a mano, en Drive.** La aplicación no lo sabía
+      // —no está marcada como mudada— y reabría igual: el cliente recibía una
+      // pieza para revisar cuyo archivo ya no estaba en la carpeta, y el
+      // portal le mostraba una vuelta vieja o nada. Se lo intenta traer de
+      // vuelta; si no se puede, no se reabre y se dice qué falta.
+      const entregado = cual.estado.archivoEntregado;
+      const vuelta = entregado
+        ? await devolverDesdeFinales(cliente.id, entregado, carpetaId)
+        : null;
+      if (!vuelta?.movida) {
+        return {
+          ok: false,
+          motivo:
+            "El archivo aprobado no está en su carpeta" +
+            (vuelta ? ` (${vuelta.motivo})` : "") +
+            ". Volvelo a su carpeta en Drive y probá de nuevo. La pieza sigue aprobada.",
+        };
+      }
+      traidoAMano = true;
+    }
+
     // La reapertura se aplica **sobre el estado que hay ahora, con `cambiar`**:
     // si el cliente estaba aprobando o pidiendo cambios en el mismo instante, la
     // carrera no borra la decisión de nadie.
@@ -1050,7 +1180,9 @@ export async function reabrirPieza(
         { tipo: "reabrir", por: firma, motivo: porQue }
       );
       if (!r.ok) return { abort: r.motivo };
-      let devuelta = actual;
+      let devuelta = traidoAMano
+        ? anotar(actual, "devuelta_a_su_carpeta", "La aplicación")
+        : actual;
       if (estabaEnFinales) {
         // Deja de figurar en finales en los dos casos: si volvió, porque volvió;
         // si no se pudo, porque el archivo ya no está ahí (o no hay «ahí»), y
@@ -1242,6 +1374,51 @@ export async function habilitarExtraDePieza(
 
     revalidatePath("/gestion", "layout");
     return { ok: true, motivo: "El cliente ya puede pedir los cambios." };
+  });
+}
+
+/**
+ * Decide no habilitar la revisión adicional que pidió el cliente.
+ *
+ * **Habilitar era la única salida de `extra_pedida`.** Si la agencia decidía
+ * que no correspondía otra vuelta, la pieza quedaba esperando una respuesta
+ * que no iba a llegar, contando como trabajo nuestro en el tablero. Ahora
+ * vuelve a manos del cliente tal como estaba, sin ronda nueva, para que la
+ * apruebe o lo hable con la agencia.
+ */
+export async function rechazarExtraDePieza(
+  carpetaId: string,
+  piezaId: string
+): Promise<ResultadoDePieza> {
+  if (!(await puedoAlgunaDe(EN_CLIENTES_Y_TABLERO))) return NO_ES_TUYO;
+  return enUnPedido(async () => {
+    const cual = await laPieza(carpetaId, piezaId);
+    if (typeof cual === "string") return porQueNo(cual);
+
+    const firma = await firmaDeAgencia();
+    const cliente = cual.cliente;
+
+    // Con `cambiar`, como habilitarla: si el cliente aprobó mientras tanto,
+    // `aplicar` lo rechaza y no se pisa su decisión.
+    const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+      const r = aplicar(
+        {
+          estado: actual.estado,
+          ronda: actual.ronda,
+          rondasIncluidas: vueltasQueCorren(cliente.vueltasIncluidas),
+          rondasExtra: actual.rondasExtra,
+        },
+        { tipo: "rechazar_extra" }
+      );
+      if (!r.ok) return { abort: r.motivo };
+      return {
+        commit: anotar({ ...actual, estado: r.pieza.estado }, "extra_rechazada", firma),
+      };
+    });
+    if ("abort" in cambio) return { ok: false, motivo: cambio.abort };
+
+    revalidatePath("/gestion", "layout");
+    return { ok: true, motivo: "Volvió al cliente sin revisión extra." };
   });
 }
 
@@ -1912,8 +2089,9 @@ export async function marcarAvisosVistos(ids?: string[]): Promise<void> {
 export async function marcarChatLeido(clienteId: string): Promise<void> {
   if (!(await puedoAlgunaDe(EN_CHAT))) return;
   if (!(await esClienteMioAunqueApagado(clienteId))) return;
+  // Sin revalidar, por lo mismo que `escribirComoAgencia`: el chat pide los
+  // números al cerrarse (`router.refresh`).
   await marcarLeido("agencia", clienteId);
-  revalidatePath("/gestion", "layout");
 }
 
 // ---------------------------------------------------------------------------

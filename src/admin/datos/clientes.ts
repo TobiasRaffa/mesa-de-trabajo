@@ -182,9 +182,41 @@ export async function puedoAbrirLaCarpeta(
   carpetaId: string,
   secciones: readonly Seccion[]
 ): Promise<boolean> {
-  const cliente = await clienteDeMiCarpetaOFalla(carpetaId);
-  if (!cliente) return false;
+  return (await clienteSiPuedoAbrir(carpetaId, secciones)) !== null;
+}
 
+/**
+ * Lo mismo que `puedoAbrirLaCarpeta`, **devolviendo el cliente**.
+ *
+ * Quien abre una carpeta casi siempre necesita después saber de qué cliente
+ * es —cuántas vueltas se acordaron con él, por ejemplo—, y lo volvía a
+ * preguntar: la ventana del tablero averiguaba el cliente de la misma carpeta
+ * tres veces seguidas. Con esto se averigua una y se pasa de mano.
+ */
+export async function clienteSiPuedoAbrir(
+  carpetaId: string,
+  secciones: readonly Seccion[]
+): Promise<Cliente | null> {
+  const cliente = await clienteDeMiCarpetaOFalla(carpetaId);
+  if (!cliente) return null;
+  return (await laSeccionLaAbre(carpetaId, cliente, secciones)) ? cliente : null;
+}
+
+/**
+ * La mitad de la sección, **con el cliente ya comprobado**: si la carpeta
+ * cuelga de «Facturas» hace falta esa sección, y si no, la del trabajo.
+ *
+ * Es para quien ya sabe de qué cliente es la carpeta —porque llegó con los dos
+ * identificadores y comprobó el camino—: preguntarlo de nuevo con
+ * `puedoAbrirLaCarpeta` era volver a buscar al cliente entre todos. **No
+ * mira si el cliente está habilitado**: eso lo tiene que haber comprobado
+ * quien lo trae. Lanza si Drive no contesta.
+ */
+export async function laSeccionLaAbre(
+  carpetaId: string,
+  cliente: Cliente,
+  secciones: readonly Seccion[]
+): Promise<boolean> {
   // Lo que se cobra es otra sección; el trabajo lo ven el árbol y el tablero.
   const necesita: Seccion[] = (await cuelgaDeFacturas(carpetaId, [cliente.id]))
     ? ["facturas"]

@@ -613,14 +613,19 @@ export function nombreDePieza(id: string): string {
  * mitad es la que decide si una pieza vuelve a empezar.
  */
 export function conSusArchivos<
-  T extends ConNombre & { id: string; modifiedTime?: string },
+  T extends ConNombre & { id: string; modifiedTime?: string; createdTime?: string },
 >(
   carpetaId: string,
   agrupadas: Array<Agrupado<T>>
 ): Array<{ id: string; archivos: string[]; masVieja?: string; version: number }> {
   return agrupadas.map((p) => {
+    // **Cuándo se creó, no cuándo se tocó por última vez.** Con la fecha de
+    // modificación, volver a guardar la V1 —corregirle un píxel, cambiarle
+    // los permisos— la hacía «más nueva» que lo anotado, y una pieza
+    // entregada de verdad parecía de otro archivo y volvía a empezar. Las
+    // que no traen la creación se arreglan con la modificación, como antes.
     const fechas = p.versiones
-      .map((v) => v.archivo.modifiedTime)
+      .map((v) => v.archivo.createdTime ?? v.archivo.modifiedTime)
       .filter((f): f is string => Boolean(f));
 
     return {

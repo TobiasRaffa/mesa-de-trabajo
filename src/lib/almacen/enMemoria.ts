@@ -11,7 +11,7 @@
 // Cumple el contrato entero y valida como los de verdad, así que una prueba que
 // pasa acá dice algo sobre lo que va a pasar en producción.
 
-import type { Almacen, Coleccion, Documento } from "@/lib/almacen/contrato";
+import { sinCambios, type Almacen, type Coleccion, type Documento } from "@/lib/almacen/contrato";
 
 export type AlmacenEnMemoria = Almacen & {
   /** Lo guardado de una colección, para mirarlo desde la prueba. */
@@ -83,7 +83,11 @@ export function almacenEnMemoria(): AlmacenEnMemoria {
         },
         async cambiar(id, como) {
           const habia = datos[id];
-          const nuevo = como(valido(habia) ? habia : undefined);
+          const recibido = valido(habia) ? habia : undefined;
+          const antes = JSON.stringify(recibido);
+          const nuevo = como(recibido);
+          // Igual que los de verdad: lo mismo que recibió no escribe ni borra.
+          if (sinCambios(antes, nuevo)) return nuevo;
           if (nuevo === undefined) delete datos[id];
           else datos[id] = nuevo;
           return nuevo;

@@ -40,6 +40,11 @@ vi.mock("@/lib/almacen", () => {
         }),
       cambiar: async (id: string, como: (a: unknown) => unknown) =>
         enFila(() => {
+          // Para probar los registros: el almacén se rinde con esta cuenta, y
+          // su error la nombra, como el de Supabase.
+          if (guardado.__falla === id) {
+            throw new Error(`No se pudo guardar «${id}» en «frenos».`);
+          }
           const nuevo = como(guardado[id]);
           if (nuevo === undefined) delete guardado[id];
           else guardado[id] = nuevo;
@@ -112,17 +117,83 @@ describe("el freno se suelta solo", () => {
     expect(await frenado(QUIEN, LIMITE)).toBe(false);
   });
 
-  it("la ventana se corre con cada error", async () => {
+  it("la deslizante —la de la conexión— se corre con cada error", async () => {
     // Si no, alcanzaría con probar tres, esperar el minuto y volver a probar
     // tres, para siempre.
-    await intentarYFrenar(QUIEN, LIMITE);
-
     vi.useFakeTimers();
-    vi.setSystemTime(Date.now() + LIMITE.espera - 1000);
-    await intentarYFrenar(QUIEN, LIMITE);
-    await intentarYFrenar(QUIEN, LIMITE);
+    const inicio = Date.now();
+    await intentarYFrenar(QUIEN, LIMITE, "deslizante");
 
+    vi.setSystemTime(inicio + LIMITE.espera - 1000);
+    await intentarYFrenar(QUIEN, LIMITE, "deslizante");
+    await intentarYFrenar(QUIEN, LIMITE, "deslizante");
+
+    // Pasada la ventana del primero, sigue frenado: corre desde el último.
+    vi.setSystemTime(inicio + LIMITE.espera + 1000);
     expect(await frenado(QUIEN, LIMITE)).toBe(true);
+  });
+});
+
+describe("la ventana fija de cada cuenta", () => {
+  // El tope por cuenta lo toca cualquiera que tenga el link o sepa el correo.
+  // Con la ventana corriéndose en cada intento, un tercero con uno cada nueve
+  // minutos dejaba afuera al dueño para siempre.
+  const PORTAL = { tope: 8, espera: 10 * 60 * 1000 };
+  const LINK = "portal:token-del-cliente";
+  const MINUTO = 60 * 1000;
+
+  it("un intento cada nueve minutos no la estira: se libera al vencer", async () => {
+    vi.useFakeTimers();
+    const inicio = Date.now();
+
+    for (let i = 0; i < 9; i++) await intentarYFrenar(LINK, PORTAL);
+    expect(await frenado(LINK, PORTAL), "Nueve no frenaron").toBe(true);
+
+    // Dos horas de un intento cada nueve minutos.
+    const libre: boolean[] = [];
+    for (let t = 9; t <= 120; t += 9) {
+      vi.setSystemTime(inicio + t * MINUTO);
+      await intentarYFrenar(LINK, PORTAL);
+      libre.push(!(await frenado(LINK, PORTAL)));
+    }
+
+    // A los nueve minutos todavía está adentro de la primera ventana; desde
+    // ahí, el tercero no llega nunca al tope y el dueño puede entrar.
+    expect(libre[0]).toBe(false);
+    expect(libre.slice(1).every(Boolean), "Quedó frenado para siempre").toBe(true);
+  });
+
+  it("la ventana arranca con el primer intento y no se corre", async () => {
+    vi.useFakeTimers();
+    const inicio = Date.now();
+    await intentarYFrenar(LINK, PORTAL);
+    const hasta = (guardado[LINK] as { hasta: number }).hasta;
+
+    vi.setSystemTime(inicio + 5 * MINUTO);
+    await intentarYFrenar(LINK, PORTAL);
+
+    expect((guardado[LINK] as { hasta: number }).hasta).toBe(hasta);
+  });
+});
+
+describe("los registros no guardan la cuenta", () => {
+  it("si no se puede contar, el aviso lleva una huella y no el token", async () => {
+    const { paraElRegistro } = await import("@/lib/frenos");
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const token = "portal:token-secretisimo-del-cliente";
+    guardado.__falla = token;
+
+    expect(await intentarYFrenar(token, LIMITE)).toBe(true);
+    expect(await reservarCupo(token, LIMITE)).toBe(false);
+    await devolverCupo(token);
+
+    const escrito = JSON.stringify(avisos.mock.calls.map((c) => c.map(String)));
+    avisos.mockRestore();
+    delete guardado.__falla;
+
+    expect(escrito).not.toContain("token-secretisimo");
+    expect(escrito).toContain(paraElRegistro(token));
+    expect(paraElRegistro(token)).toMatch(/^portal:#[0-9a-f]{12}$/);
   });
 });
 

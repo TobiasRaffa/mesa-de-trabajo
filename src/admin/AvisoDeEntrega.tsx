@@ -17,6 +17,7 @@ import { useState } from "react";
 import { linkDeWhatsApp, mensajeDeEntrega } from "@/lib/plantillas";
 import type { ParaAvisar } from "@/app/(admin)/gestion/acciones";
 import { BotonEnlace } from "@/ui/Boton";
+import { linkDelPortal } from "@/lib/direcciones";
 
 export function AvisoDeEntrega({
   avisar,
@@ -30,11 +31,14 @@ export function AvisoDeEntrega({
   const [copiado, setCopiado] = useState(false);
 
   // El link se arma acá porque la dirección de la aplicación la sabe el
-  // navegador y no el servidor.
-  const link =
-    typeof location === "undefined"
-      ? `/t/${avisar.token}`
-      : new URL(`/t/${avisar.token}`, location.origin).toString();
+  // navegador y no el servidor. **Con el dominio del portal si está
+  // configurado** (`NEXT_PUBLIC_PORTAL_URL`): con el portal en un sitio
+  // aparte, `location.origin` es el de gestión, y el cliente recibía un link a
+  // un sitio que no es el suyo.
+  const link = linkDelPortal(
+    `/t/${avisar.token}`,
+    typeof location === "undefined" ? undefined : location.origin
+  );
 
   /**
    * El mensaje, editable de verdad.

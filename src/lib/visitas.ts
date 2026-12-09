@@ -28,8 +28,11 @@ export async function anotarVisita(clienteId: string, ahora = new Date()): Promi
     const guardada = await almacen.uno(clienteId);
     if (guardada && ahora.getTime() - new Date(guardada.ultima).getTime() < CADA_MS) return;
     await almacen.guardar(clienteId, { ultima: ahora.toISOString() });
-  } catch {
-    // Anotar una visita nunca puede impedir la visita.
+  } catch (error) {
+    // Anotar una visita nunca puede impedir la visita. **Pero queda en el
+    // registro**: si no, una base que no contesta se veía del lado de la
+    // agencia como un cliente que nunca abrió el link.
+    console.error("[visitas] No se pudo anotar la visita de un cliente:", error);
   }
 }
 

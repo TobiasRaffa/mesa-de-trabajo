@@ -214,6 +214,38 @@ export async function linkDeCarpeta(carpetaId: string): Promise<string> {
   return normalizar(quedo ?? {}).token ?? "";
 }
 
+/**
+ * Le da a una carpeta un link nuevo: el viejo deja de abrir en el acto.
+ *
+ * **El link de una carpeta no se podía cortar.** `linkDeCarpeta` lo genera una
+ * vez y lo devuelve igual para siempre, y «Renovar link» del cliente cambiaba
+ * solo el suyo: un link de «Calendario septiembre» reenviado a quien no
+ * correspondía seguía abriendo esa carpeta sin que hubiera forma de evitarlo.
+ *
+ * Con `cambiar`, como `linkDeCarpeta`: no pisa la visibilidad ni la vista que
+ * otra pantalla haya guardado mientras tanto.
+ */
+export async function otroLinkDeCarpeta(carpetaId: string): Promise<string> {
+  const token = randomBytes(12).toString("base64url");
+  await almacen.cambiar(carpetaId, (habia) => ({ ...normalizar(habia ?? {}), token }));
+  return token;
+}
+
+/**
+ * Renueva el link de las que **ya tienen uno**, y no inventa links nuevos.
+ *
+ * Es lo que hace «Renovar link» del cliente con sus carpetas: el botón
+ * promete que el link viejo deja de funcionar, y un link de carpeta es otra
+ * puerta al mismo portal. Una carpeta que nunca tuvo link no tiene nada que
+ * cortar, y generarle uno sería llenar el almacén de tokens que nadie pidió.
+ */
+export async function renovarLinksQueYaHay(carpetaIds: string[]): Promise<void> {
+  const de = await lectorDeAjustes();
+  await Promise.all(
+    carpetaIds.filter((id) => de(id).token).map((id) => otroLinkDeCarpeta(id))
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 /**

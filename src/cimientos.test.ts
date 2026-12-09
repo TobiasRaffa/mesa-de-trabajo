@@ -1176,25 +1176,43 @@ describe("lo recordado no puede contestar distinto que la base", () => {
     // El precio de recordar es que quien escriba tiene que dejar el recuerdo al
     // día, y eso no puede depender de que alguien se acuerde: una acción que
     // guarda una pieza y después lee la carpeta vería la foto de antes de su
-    // propia escritura. Por eso hay un solo escritor, `escribir`, que guarda y
-    // anota; esto verifica que nadie lo esquive.
+    // propia escritura.
+    //
+    // **Y nada se escribe a ciegas.** Las piezas se guardan solo con
+    // `almacen.cambiar` y una guarda —`escribirSiSigueComoSeLeyo`,
+    // `mudarSiSigueComoSeLeyo`, `cambiarPieza`—, y cada una anota lo que quedó
+    // con `alDiaElRecuerdo`. Un `guardarVarios` desde la foto del principio del
+    // pedido podía deshacer una aprobación que llegó en el medio.
     const fuente = sinImports(
       readFileSync(path.join(FUENTE, "lib", "piezas.ts"), "utf8")
     );
 
-    const abre = fuente.indexOf("async function escribir(");
-    expect(abre, "No encontré `escribir` en piezas.ts.").toBeGreaterThan(-1);
-    const cuerpoDeEscribir = fuente.slice(abre, fuente.indexOf("\n}", abre));
-
-    const escrituras = [...fuente.matchAll(/almacen\.(guardar|guardarVarios|borrar)\(/g)];
-    const porFuera = escrituras.filter((m) => !cuerpoDeEscribir.includes(m[0]));
-
+    const aCiegas = [...fuente.matchAll(/almacen\.(guardar|guardarVarios|borrar)\(/g)];
     expect(
-      porFuera.map((m) => m[0]),
-      "Las piezas se guardan con `escribir(...)`, que además deja al día lo " +
-        "recordado de este pedido. Escribiendo directo contra el almacén, la " +
-        "lectura siguiente del mismo render devuelve la foto de antes."
+      aCiegas.map((m) => m[0]),
+      "Las piezas se guardan con `almacen.cambiar` y una guarda, y lo que queda " +
+        "se le anota al recuerdo con `alDiaElRecuerdo`. Escribiendo a ciegas se " +
+        "pisa lo que alguien decidió en el medio."
     ).toEqual([]);
+
+    // Cada función que escribe deja al día el recuerdo, y no hay un
+    // `almacen.cambiar` suelto fuera de ellas.
+    const cuerpoDe = (nombre: string) => {
+      const abre = fuente.indexOf(`async function ${nombre}`);
+      expect(abre, `No encontré \`${nombre}\` en piezas.ts.`).toBeGreaterThan(-1);
+      return fuente.slice(abre, fuente.indexOf("\n}", abre));
+    };
+    const escritoras = ["escribirSiSigueComoSeLeyo", "mudarSiSigueComoSeLeyo", "cambiarPieza"];
+    let adentro = 0;
+    for (const nombre of escritoras) {
+      const cuerpo = cuerpoDe(nombre);
+      expect(cuerpo, `\`${nombre}\` no deja al día el recuerdo`).toContain("alDiaElRecuerdo(");
+      adentro += [...cuerpo.matchAll(/almacen\.cambiar\(/g)].length;
+    }
+    expect(
+      [...fuente.matchAll(/almacen\.cambiar\(/g)].length,
+      "Hay un `almacen.cambiar` fuera de las funciones que anotan lo que quedó"
+    ).toBe(adentro);
   });
 });
 

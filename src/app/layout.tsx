@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Archivo, Space_Mono } from "next/font/google";
 import "./globals.css";
 import { revisarLoQueInternetExige } from "@/lib/entorno";
+import { connection } from "next/server";
 
 // Se revisa acá porque este archivo se evalúa sí o sí al compilar, para todas
 // las pantallas. Si en Netlify falta la llave de gestión (`CLAVE_DE_ADMIN`) o
@@ -49,7 +50,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // **Todo se dibuja por pedido, también lo que parece fijo.** La política de
+  // seguridad (`proxy.ts`) solo deja correr los scripts que llevan el sello de
+  // ese pedido, y el sello se pone al dibujar: una página armada al compilar
+  // —la raíz, el «no existe»— salía sin sello y el navegador le bloqueaba
+  // todos los scripts.
+  await connection();
   return (
     <html
       lang="es-AR"

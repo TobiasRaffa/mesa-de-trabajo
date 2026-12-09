@@ -108,13 +108,36 @@ export function olvidarElArbol(): void {
  */
 alOlvidarDrive(olvidarElArbol);
 
+/**
+ * Cuándo toca volver a sacar lo vencido de `madresDe`.
+ *
+ * **Lo vencido no se sacaba nunca**: se ignoraba al leerlo y quedaba ahí. Una
+ * instancia que vive horas juntaba una entrada por cada carpeta que alguien
+ * miró alguna vez. Se barre como mucho una vez por recuerdo, no en cada
+ * pregunta: recorrer el mapa entero por cada miniatura sería pagar acá lo que
+ * se ahorra en Drive.
+ */
+let proximoBarrido = 0;
+
+function barrerMadresVencidas(ahora: number): void {
+  if (ahora < proximoBarrido) return;
+  proximoBarrido = ahora + RECUERDO_MS;
+  for (const [id, guardado] of madresDe) {
+    if (guardado.vence <= ahora) madresDe.delete(id);
+  }
+}
+
 async function nodo(carpetaId: string): Promise<{ padres: string[]; nombre: string }> {
   const ahora = Date.now();
   const guardado = madresDe.get(carpetaId);
   if (guardado && guardado.vence > ahora) return guardado;
 
+  // `metadatosArchivo` recuerda medio minuto, igual que esto: sumadas, las dos
+  // memorias dejan lo que se usa para autorizar a lo sumo un minuto atrás.
+  // Allá eran dos minutos, y el medio minuto de acá era de nombre nada más.
   const datos = await metadatosArchivo(carpetaId);
   const fresco = { padres: datos.parents ?? [], nombre: datos.name ?? "" };
+  barrerMadresVencidas(ahora);
   madresDe.set(carpetaId, { ...fresco, vence: ahora + RECUERDO_MS });
   return fresco;
 }

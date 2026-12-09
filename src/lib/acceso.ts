@@ -26,6 +26,7 @@ import { documento } from "@/lib/almacen";
 import { ajustesDe, carpetasConLink, esCarpetaDeFacturas } from "@/lib/ajustes";
 import { clientesHabilitados, type Cliente } from "@/lib/clientes";
 import { subcarpetasDe } from "@/lib/google";
+import { errorDeSecretoCorto, estadoDelSecreto } from "@/lib/entorno";
 
 const esTexto = (v: unknown): v is string => typeof v === "string" && v.length >= 32;
 
@@ -46,10 +47,19 @@ let enMemoria: string | null = null;
 async function secreto(): Promise<string> {
   if (enMemoria) return enMemoria;
 
-  const delEntorno = process.env.SECRETO_DE_SESION?.trim();
-  if (delEntorno && delEntorno.length >= 32) {
-    enMemoria = delEntorno;
-    return delEntorno;
+  // **Un secreto corto no se saltea en silencio.** Antes, uno de menos de 32
+  // caracteres se ignoraba y se firmaba con el guardado: quien lo había
+  // cargado creía que las galletas salían con el suyo. En producción eso no
+  // arranca (también lo frena `revisarLoQueInternetExige` al compilar); en la
+  // máquina de desarrollo se avisa y se sigue con el guardado, como antes.
+  const estado = estadoDelSecreto();
+  if (estado === "bien") {
+    enMemoria = process.env.SECRETO_DE_SESION!.trim();
+    return enMemoria;
+  }
+  if (estado === "corto") {
+    if (process.env.NODE_ENV === "production") throw errorDeSecretoCorto();
+    console.warn(`[acceso] ${errorDeSecretoCorto().message} Se usa el secreto guardado.`);
   }
 
   const anotado = await guardado.leer();
@@ -78,10 +88,37 @@ export type Puerta =
   | { tipo: "carpeta"; cliente: Cliente; carpetaId: string; carpetaNombre: string };
 
 /**
+ * No se pudo averiguar a dónde lleva un link: la base o Drive no contestaron.
+ *
+ * **No es lo mismo que «no lleva a ningún lado».** Antes los dos daban `null`,
+ * y un corte de Supabase se le mostraba al cliente como «Este link no está
+ * disponible»: creía que se lo habían dado de baja, y del lado de la agencia
+ * no quedaba ni una línea en el registro. Ahora esto se registra y sube hasta
+ * la pantalla de error del portal, que le dice que pruebe en un rato.
+ */
+export class PuertaSinRespuesta extends Error {
+  override name = "PuertaSinRespuesta";
+}
+
+/**
+ * Anota en el registro qué no se pudo leer, y arma el error para que suba.
+ * **Sin el token**: es la mitad de la llave del cliente.
+ */
+function sinRespuesta(que: string, causa: unknown): PuertaSinRespuesta {
+  console.error(`[acceso] No se pudo leer ${que} para abrir un link del portal:`, causa);
+  return new PuertaSinRespuesta(`No se pudo leer ${que} para abrir un link del portal.`, {
+    cause: causa,
+  });
+}
+
+/**
  * A dónde lleva un link, o `null` si no lleva a ningún lado.
  *
  * Un link que no existe y un cliente apagado dan lo mismo: `null`. Distinguir
  * los dos casos le diría a quien prueba links si acertó a medias.
+ *
+ * **Si no se pudo averiguar, lanza `PuertaSinRespuesta`** —ver arriba—: eso no
+ * le dice nada a quien prueba links, porque pasa igual con cualquier token.
  */
 export async function puertaDe(token: string): Promise<Puerta | null> {
   if (!token) return null;
@@ -89,8 +126,8 @@ export async function puertaDe(token: string): Promise<Puerta | null> {
   let clientes: Cliente[];
   try {
     clientes = await clientesHabilitados();
-  } catch {
-    return null;
+  } catch (error) {
+    throw sinRespuesta("la lista de clientes", error);
   }
 
   const porCliente = clientes.find((c) => c.token === token);
@@ -98,11 +135,21 @@ export async function puertaDe(token: string): Promise<Puerta | null> {
 
   // Un link de carpeta. El token dice qué carpeta; Drive confirma que esa
   // carpeta sigue colgando de un cliente habilitado, y nada más que eso.
-  const carpetaId = (await carpetasConLink())[token];
+  let carpetaId: string | undefined;
+  try {
+    carpetaId = (await carpetasConLink())[token];
+  } catch (error) {
+    throw sinRespuesta("los links de carpeta", error);
+  }
   if (!carpetaId) return null;
 
-  const ajustes = await ajustesDe(carpetaId);
-  if (!ajustes.visible) return null;
+  let visible: boolean;
+  try {
+    visible = (await ajustesDe(carpetaId)).visible;
+  } catch (error) {
+    throw sinRespuesta("los ajustes de la carpeta", error);
+  }
+  if (!visible) return null;
 
   // **Las carpetas de todos los clientes a la vez**, y no de a uno: eran un
   // viaje a Drive por cliente en fila, en cada visita por un link de carpeta.
@@ -123,6 +170,12 @@ export async function puertaDe(token: string): Promise<Puerta | null> {
       return { tipo: "carpeta", cliente, carpetaId, carpetaNombre: carpeta.name };
     }
   }
+
+  // **No apareció, pero no se pudo mirar en todos lados.** La carpeta puede
+  // ser justo del cliente cuya lectura falló: decir «no está disponible» sería
+  // la misma mentira de arriba, con Drive en vez de la base.
+  const fallo = deCadaUno.find((r) => r.status === "rejected");
+  if (fallo) throw sinRespuesta("las carpetas de Drive", fallo.reason);
 
   return null;
 }
@@ -153,7 +206,14 @@ export const DURACION_DE_GALLETA = 60 * 60 * 24 * 30;
 const DEL_FUTURO = 60;
 
 /**
- * El valor de la galleta: **cuándo entró, y la firma de eso y del tag**.
+ * De quién es la galleta: el cliente al que se firmó, y desde cuándo vale su
+ * tag. Es lo mismo que trae `Cliente`, así que quien llama le pasa el suyo.
+ */
+export type DuenoDeGalleta = { id: string; tagDesde?: number };
+
+/**
+ * El valor de la galleta: **cuándo entró, y la firma de eso, del cliente y del
+ * tag**.
  *
  * **La firma lleva adentro desde cuándo vale el tag (`tagDesde`).** Cambiarle
  * el tag a un cliente tiene que echar a quien ya había entrado. Antes eso se
@@ -162,28 +222,36 @@ const DEL_FUTURO = 60;
  * con el tag viejo, seguía valiendo. Ahora se firma con el `tagDesde` del
  * momento, y se verifica con el de ahora: si el tag cambió, la firma no da, por
  * construcción y sin margen.
+ *
+ * **Y lleva adentro el cliente.** Firmaba solo el link: si una carpeta con link
+ * se pasaba de un cliente a otro —se mueve en Drive, pasa—, la galleta que se
+ * ganó con la clave del primero abría la carpeta en el segundo, sin haber
+ * puesto nunca su clave. Con el cliente en la firma, la galleta vale para
+ * quien la emitió y para nadie más. Las galletas de antes de esto dejan de
+ * valer: se vuelve a poner la clave una vez.
  */
 export async function valorDeGalleta(
   token: string,
-  tagDesde?: number,
+  dueno: DuenoDeGalleta,
   ahora = Date.now()
 ): Promise<string> {
   const emitida = Math.floor(ahora / 1000);
-  return `${emitida}.${await firmaDeEntrada(token, emitida, tagDesde)}`;
+  return `${emitida}.${await firmaDeEntrada(token, emitida, dueno)}`;
 }
 
 async function firmaDeEntrada(
   token: string,
   emitida: number,
-  tagDesde: number | undefined
+  dueno: DuenoDeGalleta
 ): Promise<string> {
   return createHmac("sha256", await secreto())
-    .update(`entro:${token}:${emitida}:${tagDesde ?? 0}`)
+    .update(`entro:${token}:${dueno.id}:${emitida}:${dueno.tagDesde ?? 0}`)
     .digest("base64url");
 }
 
 /**
- * Si la galleta la firmamos nosotros, para este link y para el tag de hoy.
+ * Si la galleta la firmamos nosotros, para este link, este cliente y el tag de
+ * hoy.
  *
  * Compara en tiempo constante: comparar con `===` tarda distinto según cuántos
  * caracteres coinciden, y esa diferencia se puede medir para ir adivinando la
@@ -192,15 +260,15 @@ async function firmaDeEntrada(
 export async function galletaValida(
   token: string,
   valor: string | undefined,
-  /** Desde cuándo vale el tag del cliente, **el de ahora**: lo de antes no entra. */
-  tagDesde?: number
+  /** El cliente, con su `tagDesde` **de ahora**: lo de antes no entra. */
+  dueno: DuenoDeGalleta
 ): Promise<boolean> {
-  return (await emitidaDeGalleta(token, valor, tagDesde)) !== null;
+  return (await emitidaDeGalleta(token, valor, dueno)) !== null;
 }
 
 /**
- * Cuándo se emitió la galleta, si la firmamos nosotros con este tag. `null` si
- * no vale.
+ * Cuándo se emitió la galleta, si la firmamos nosotros para este cliente y con
+ * este tag. `null` si no vale.
  *
  * **La fecha también se mira, aunque esté bien firmada.** Una de más de un mes
  * es una que el navegador debería haber tirado: el servidor no le cree al
@@ -210,7 +278,7 @@ export async function galletaValida(
 async function emitidaDeGalleta(
   token: string,
   valor: string | undefined,
-  tagDesde: number | undefined,
+  dueno: DuenoDeGalleta,
   ahora = Date.now()
 ): Promise<number | null> {
   if (!valor) return null;
@@ -220,7 +288,7 @@ async function emitidaDeGalleta(
   const segundos = Math.floor(ahora / 1000);
   if (emitida > segundos + DEL_FUTURO) return null;
   if (segundos - emitida > DURACION_DE_GALLETA) return null;
-  const a = Buffer.from(await firmaDeEntrada(token, emitida, tagDesde));
+  const a = Buffer.from(await firmaDeEntrada(token, emitida, dueno));
   const b = Buffer.from(firma);
   return a.length === b.length && timingSafeEqual(a, b) ? emitida : null;
 }
@@ -312,15 +380,18 @@ export async function entradaDe(
   let clientes: Cliente[];
   try {
     clientes = await clientesHabilitados();
-  } catch {
-    // Si no se puede saber quiénes son los clientes, nadie entró.
+  } catch (error) {
+    // Si no se puede saber quiénes son los clientes, nadie entró: es lo
+    // seguro. **Pero queda en el registro**: si no, un corte de la base se veía
+    // como clientes que «se salían solos» y nadie sabía por qué.
+    console.error("[acceso] No se pudo leer la lista de clientes para saber quién entró:", error);
     return null;
   }
 
   // Primero los links de cliente: una firma cada uno y no tocan Drive.
   for (const cliente of clientes) {
     const valor = galletas.get(await nombreDeGalleta(cliente.token))?.value;
-    if (await galletaValida(cliente.token, valor, cliente.tagDesde)) return { cliente };
+    if (await galletaValida(cliente.token, valor, cliente)) return { cliente };
   }
 
   // Después los de carpeta: el token sale del almacén, y Drive solo confirma
@@ -336,14 +407,15 @@ export async function entradaDe(
     const valor = galletas.get(await nombreDeGalleta(token))?.value;
     if (!valor) continue;
 
-    // **La firma se verifica con el tag del cliente candidato.** Desde un link
-    // de carpeta el cliente se sabe recién después, así que se prueba con el
-    // `tagDesde` de cada uno —son firmas, no tocan Drive— y Drive solo
-    // confirma la carpeta para los que dan. Una galleta de antes de que le
-    // cambiaran la clave al cliente no da con ninguno.
+    // **La firma se verifica con cada cliente candidato.** Desde un link de
+    // carpeta el cliente se sabe recién después, así que se prueba con cada
+    // uno y su `tagDesde` —son firmas, no tocan Drive— y Drive solo confirma
+    // la carpeta para los que dan. Una galleta de antes de que le cambiaran la
+    // clave al cliente no da con ninguno, y una emitida para otro cliente
+    // tampoco: la carpeta pudo haberse mudado de uno a otro.
     const posibles: Cliente[] = [];
     for (const cliente of suCliente ? [suCliente] : clientes) {
-      if ((await emitidaDeGalleta(token, valor, cliente.tagDesde)) !== null) {
+      if ((await emitidaDeGalleta(token, valor, cliente)) !== null) {
         posibles.push(cliente);
       }
     }

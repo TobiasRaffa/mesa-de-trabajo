@@ -77,6 +77,15 @@ describe("respaldar", () => {
     expect(contenido.filas).toEqual([{ coleccion: "clientes", id: "a", datos: { nombre: "A" } }]);
   });
 
+  it("cada pedido a Storage tiene tope de tiempo", async () => {
+    // **Sin tope, un Storage que no contesta colgaba la tarea diaria entera**,
+    // y se quedaba sin tiempo para los recordatorios.
+    await respaldar(new Date("2026-09-23T12:00:00Z"));
+    const alDeposito = pedidos.filter((p) => p.url.includes("/storage/v1/"));
+    expect(alDeposito.length).toBeGreaterThan(0);
+    for (const p of alDeposito) expect(p.init.signal, p.url).toBeInstanceOf(AbortSignal);
+  });
+
   it("deja los últimos treinta y borra el resto", async () => {
     hayDeposito = true;
     const hecho = await respaldar(new Date("2026-09-23T12:00:00Z"));

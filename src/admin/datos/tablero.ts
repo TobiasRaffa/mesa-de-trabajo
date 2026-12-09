@@ -10,11 +10,17 @@
 //
 // Todo sale de datos que ya existen: no hay un estado nuevo que mantener.
 
+import { after } from "next/server";
 import { esCarpetaReservada, lectorDeAjustes, type AjustesDeCarpeta } from "@/lib/ajustes";
 import { misClientes } from "@/admin/datos/clientes";
 import { sinLeerPorCliente } from "@/lib/conversaciones";
 import { nombresDelEquipo } from "@/lib/equipo";
-import { responsableQueCorre, todosLosResponsables } from "@/lib/responsables";
+import {
+  responsablesDe,
+  responsableQueCorre,
+  todosLosResponsables,
+} from "@/lib/responsables";
+import { esEntregable } from "@/lib/entregable";
 import { subcarpetasDe } from "@/lib/google";
 import { aprobadasQueSeFueron, estadosDe } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
@@ -68,6 +74,15 @@ export type CarpetaEnElTablero = {
    * asignar» al lado de una carpeta que tiene dueño.
    */
   responsableQueCorre: string | null;
+  /**
+   * Quiénes llevan alguna pieza de **esta** carpeta puestos en la pieza
+   * misma, distintos de quien lleva la carpeta.
+   *
+   * **«Lo mío» se olvidaba de ellos.** El árbol deja poner a alguien en un
+   * archivo suelto, y el filtro miraba solo quién lleva la carpeta: quien
+   * tenía asignada una pieza en la carpeta de otro no la veía en su tablero.
+   */
+  responsablesDePiezas?: string[];
   /** Cuándo vence la revisión de esta carpeta. */
   vence: Date | null;
   /** Está vencida y todavía falta que el cliente decida. */
@@ -198,6 +213,13 @@ export type PiezaEnElTablero = {
  */
 export type Tablero = {
   carpetas: CarpetaEnElTablero[];
+  /**
+   * **Drive no contestó todo, y puede faltar algo.** Un cliente o una carpeta
+   * que Google no contesta no apaga el tablero —se pierde esa rama, no la
+   * pantalla—, pero perderla callados mostraba menos trabajo del que hay como
+   * si fuera todo. Con esto la pantalla lo dice en un renglón.
+   */
+  incompleto?: true;
 };
 
 /**
@@ -218,16 +240,47 @@ type Lecturas = {
   responsables: Record<string, string | null>;
   ajustes: (id: string) => AjustesDeCarpeta;
   nombres: Map<string, string>;
+  /** Se prende si alguna rama de Drive no contestó: ver `Tablero.incompleto`. */
+  faltoAlgo: boolean;
+  /** Cómo salen los recordatorios: ver `despuesDeResponder`. */
+  recordar: (mandar: () => Promise<unknown>) => Promise<void>;
 };
 
-async function leerUnaVez(): Promise<Lecturas> {
+async function leerUnaVez(recordar: Lecturas["recordar"]): Promise<Lecturas> {
   const [plazos, responsables, ajustes, nombres] = await Promise.all([
     todosLosPlazos(),
     todosLosResponsables(),
     lectorDeAjustes(),
     nombresDelEquipo(),
   ]);
-  return { plazos, responsables, ajustes, nombres };
+  return { plazos, responsables, ajustes, nombres, faltoAlgo: false, recordar };
+}
+
+/**
+ * Los recordatorios del tablero, **después de dibujarlo**.
+ *
+ * Salían adentro del render: cada uno puede ser un correo, y la pantalla más
+ * pesada del día esperaba al servidor de correo antes de mostrar nada. Con
+ * `after` la respuesta sale y los avisos se mandan detrás. No se pierde
+ * ninguno que importe: la tarea de cada mañana (`revisarPlazosDe`) recorre lo
+ * mismo y esa sí los espera.
+ *
+ * Fuera de un pedido de Next —una prueba— `after` no se puede usar, y se
+ * mandan ahí mismo, como antes. Lo que falle acá se anota y no rompe nada: la
+ * pantalla ya salió, o está por salir.
+ */
+function despuesDeResponder(mandar: () => Promise<unknown>): Promise<void> {
+  const sinRomper = () =>
+    mandar().then(
+      () => undefined,
+      (error) => console.error("No pude mandar los recordatorios del tablero:", error)
+    );
+  try {
+    after(sinRomper);
+    return Promise.resolve();
+  } catch {
+    return sinRomper();
+  }
 }
 
 /** Lo puesto a mano en ese nivel: `null` es «nadie», la ausencia es «hereda». */
@@ -239,7 +292,7 @@ export async function elTablero(): Promise<Tablero> {
   const [clientes, sinLeer, lecturas] = await Promise.all([
     misClientes(),
     sinLeerPorCliente("agencia"),
-    leerUnaVez(),
+    leerUnaVez(despuesDeResponder),
   ]);
 
   // **Un cliente que Drive no contesta no apaga el tablero entero.** Con
@@ -253,6 +306,9 @@ export async function elTablero(): Promise<Tablero> {
     )
   );
   const porCliente = leidos.map((r) => (r.status === "fulfilled" ? r.value : []));
+  // Pero se dice: callado, el tablero mostraba una cuenta menos como si no
+  // tuviera trabajo.
+  if (leidos.some((r) => r.status === "rejected")) lecturas.faltoAlgo = true;
 
   return {
     // **Una carpeta vacía no va al tablero.** Estaba y no decía nada: ni
@@ -277,6 +333,7 @@ export async function elTablero(): Promise<Tablero> {
         (c) => c.piezas > 0 || c.sinEntregar > 0 || (c.hijas.length > 0 && c.entregadas === 0)
       )
       .sort((a, b) => (b.diasConNosotros ?? -1) - (a.diasConNosotros ?? -1)),
+    ...(lecturas.faltoAlgo ? { incompleto: true as const } : {}),
   };
 }
 
@@ -307,6 +364,7 @@ async function carpetasDelCliente(
       )
   );
 
+  if (ramas.some((r) => r.status === "rejected")) lecturas.faltoAlgo = true;
   return ramas.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 }
 
@@ -326,7 +384,9 @@ async function carpetasDelCliente(
  * lleva cada cosa.
  */
 export async function revisarPlazosDe(cliente: { id: string; nombre: string }): Promise<void> {
-  await carpetasDelCliente(cliente, 0, await leerUnaVez());
+  // Acá sí se esperan: la tarea existe para mandarlos, y terminar antes sería
+  // cortarlos a la mitad.
+  await carpetasDelCliente(cliente, 0, await leerUnaVez((mandar) => mandar().then(() => undefined)));
 }
 
 /**
@@ -366,7 +426,12 @@ async function ramaDelTablero(
   // solo viaje. Lo de la carpeta misma ya está leído, arriba.
   const [{ archivos, agrupadas, pendientes }, adentro] = await Promise.all([
     trabajosDeLaCarpeta(carpeta.id),
-    subcarpetasDe(carpeta.id).catch(() => []),
+    subcarpetasDe(carpeta.id).catch(() => {
+      // Sin las de adentro la carpeta igual se muestra, pero se avisa que
+      // puede faltar algo.
+      lecturas.faltoAlgo = true;
+      return [];
+    }),
   ]);
   const diasDeLaCarpeta = lecturas.plazos[carpeta.id];
   const deQuienEsLaCarpeta = responsableEn(lecturas, carpeta.id);
@@ -416,11 +481,27 @@ async function ramaDelTablero(
         ),
     estadosDe(carpeta.id, conArchivos),
   ]);
-  const [propios, seFueron] = await Promise.all([
+  const [propios, seFueron, puestosEnPiezas] = await Promise.all([
     plazosDe(identidades),
     // Aprobadas que ya no dejaron ni un archivo en la carpeta.
     aprobadasQueSeFueron(carpeta.id, [...identidades, ...archivos.map((a) => a.id)]),
+    // Después de `estadosDe`, como el plazo propio: una pieza que cambió de
+    // nombre muda también a quien la lleva.
+    responsablesDe(identidades),
   ]);
+
+  // **Lo que el cliente no ve no se le entrega ni se le reclama.** Una pieza
+  // escondida o sin ninguna vuelta que sea imagen o PDF no está en su portal
+  // (ver `esEntregable`): contarla como «sin entregar» dejaba la carpeta en
+  // esa columna para siempre, y recordarle el plazo era insistirle por algo
+  // que no tiene delante.
+  const lasVe = new Set(
+    identidades.filter((_, i) =>
+      esEntregable(agrupadas[i], {
+        has: (id: string) => !lecturas.ajustes(id).visible,
+      })
+    )
+  );
 
   // **Lo que ya se entregó no está en el tablero.** Aprobada, la pieza espera
   // en «Aprobado» a que el equipo lleve el archivo a «Entregas finales». Cuando
@@ -480,36 +561,43 @@ async function ramaDelTablero(
   // pantalla que mira todas las piezas con su plazo, y se abre todos los días;
   // la tarea de cada mañana recorre este mismo camino (`revisarPlazosDe`) para
   // los días en que nadie lo abre. Cada uno sale una sola vez.
-  await Promise.all(
-    agrupadas.map((pieza, i) => {
-      const suya = identidades[i];
-      const estado = estados[suya];
-      const ultima = pieza.versiones[pieza.versiones.length - 1];
-      return recordarSiHaceFalta(
-        {
-          piezaId: suya,
-          // La vuelta que se le entregó, que es la que el cliente tiene
-          // delante: el plazo corre sobre esa. Una V3 subida y todavía sin
-          // entregar no es algo por lo que se le pueda insistir.
-          detalle: enPalabrasLoRevisado([
-            { nombre: pieza.titulo, version: estado.versionEntregada ?? ultima.numero },
-          ]),
-          entregadaEl: estado.entregadaEl,
-          dias: plazoQueCorre(propios[suya], dias, undefined),
-          vence: venceLaPieza(estado.entregadaEl, propios[suya], dias),
-          // Sin el `!enviada` de más: `esperaAlCliente` ya lo mira donde
-          // corresponde, y dos criterios para la misma pregunta en el mismo
-          // archivo es como el tablero y los recordatorios se separan.
-          esperandoAlCliente: esperaAlCliente(estado),
-        },
-        {
-          clienteId: cliente.id,
-          cliente: cliente.nombre,
-          carpetaId: carpeta.id,
-          carpeta: carpeta.name,
-        }
-      );
-    })
+  //
+  // **Y salen después de responder** (ver `despuesDeResponder`): todo lo que
+  // usan ya está calculado acá, y un correo no tiene por qué demorar la
+  // pantalla.
+  await lecturas.recordar(() =>
+    Promise.all(
+      agrupadas.map((pieza, i) => {
+        const suya = identidades[i];
+        if (!lasVe.has(suya)) return null;
+        const estado = estados[suya];
+        const ultima = pieza.versiones[pieza.versiones.length - 1];
+        return recordarSiHaceFalta(
+          {
+            piezaId: suya,
+            // La vuelta que se le entregó, que es la que el cliente tiene
+            // delante: el plazo corre sobre esa. Una V3 subida y todavía sin
+            // entregar no es algo por lo que se le pueda insistir.
+            detalle: enPalabrasLoRevisado([
+              { nombre: pieza.titulo, version: estado.versionEntregada ?? ultima.numero },
+            ]),
+            entregadaEl: estado.entregadaEl,
+            dias: plazoQueCorre(propios[suya], dias, undefined),
+            vence: venceLaPieza(estado.entregadaEl, propios[suya], dias),
+            // Sin el `!enviada` de más: `esperaAlCliente` ya lo mira donde
+            // corresponde, y dos criterios para la misma pregunta en el mismo
+            // archivo es como el tablero y los recordatorios se separan.
+            esperandoAlCliente: esperaAlCliente(estado),
+          },
+          {
+            clienteId: cliente.id,
+            cliente: cliente.nombre,
+            carpetaId: carpeta.id,
+            carpeta: carpeta.name,
+          }
+        );
+      })
+    )
   );
 
   // Las entregadas no cuentan en nada de lo que sigue: ya no son trabajo.
@@ -543,8 +631,10 @@ async function ramaDelTablero(
   // es y entregarla. Sin esto, subir la V2 dejaba la carpeta en «lo tenemos
   // nosotros» y nada decía que ya estaba lista.
   const sinEntregar =
-    conArchivos.filter(({ id, version }) =>
-      hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
+    conArchivos.filter(
+      ({ id, version }) =>
+        lasVe.has(id) &&
+        hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
     ).length +
     pendientes.length +
     suma(hijas, (h) => h.sinEntregar);
@@ -604,6 +694,16 @@ async function ramaDelTablero(
     carpeta: carpeta.name,
     asignadaA,
     responsableQueCorre: quien ?? null,
+    // Solo los de piezas que siguen en juego: una aprobada no es trabajo de
+    // nadie. `null` puesto en la pieza es «nadie» y no suma a nadie.
+    responsablesDePiezas: [
+      ...new Set(
+        identidades
+          .filter((id) => !yaEntregadas.has(id) && sigueEnJuego(estados[id].estado))
+          .map((id) => puestosEnPiezas[id])
+          .filter((p): p is string => typeof p === "string" && p !== quien)
+      ),
+    ],
     vence:
       fechas.length > 0 ? new Date(Math.min(...fechas.map((f) => f.getTime()))) : null,
     // Vencida solo cuenta si todavía falta que el cliente decida: una carpeta

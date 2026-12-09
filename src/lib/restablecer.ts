@@ -35,6 +35,25 @@ const esPedido = (v: unknown): v is Pedido =>
 
 const almacen = coleccion<Pedido>("restablecer", esPedido);
 
+/** De a cuántos vencidos se borra por vez: que pedir un link nunca cargue con una limpieza grande. */
+const BARRER_HASTA = 50;
+
+/**
+ * Borra los pedidos vencidos de la lista que ya se leyó.
+ *
+ * Es limpieza: si falla, se registra y el link nuevo sale igual. Sin esto
+ * último, una base que tropieza al borrar dejaba a alguien sin poder pedir
+ * su contraseña por algo que no tiene nada que ver.
+ */
+async function barrerVencidos(todos: Array<[string, Pedido]>, ahora: number): Promise<void> {
+  const vencidos = todos.filter(([, p]) => p.vence < ahora).slice(0, BARRER_HASTA);
+  for (const [huella] of vencidos) {
+    await almacen.borrar(huella).catch((error) => {
+      console.warn("[restablecer] No se pudo borrar un pedido vencido:", error);
+    });
+  }
+}
+
 /** La huella con la que se guarda y se busca un token. */
 export const huellaDelToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -47,8 +66,15 @@ export const huellaDelToken = (token: string) =>
  */
 export async function crearLinkDeRestablecer(personaId: string): Promise<string | null> {
   const ahora = Date.now();
-  const previos = Object.entries(await almacen.todo()).filter(
-    ([, pedido]) => pedido.personaId === personaId
+  const todos = Object.entries(await almacen.todo());
+  // **Los vencidos de cualquiera se van acá**, que es donde la colección
+  // crece y donde ya se la leyó entera: no cuesta un viaje más. Antes un link
+  // que nadie usó quedaba guardado para siempre —solo se borraba si alguien lo
+  // abría después de vencer—. No sirven para nada: `personaDelLink` ya los
+  // rechaza por la fecha.
+  await barrerVencidos(todos, ahora);
+  const previos = todos.filter(
+    ([, pedido]) => pedido.personaId === personaId && pedido.vence >= ahora
   );
   // **Uno cada tanto, no uno por clic.** Sin esto, cualquiera que sepa un correo
   // del equipo puede apretar «olvidé» sin parar y llenarle la bandeja, o gastar

@@ -60,6 +60,17 @@ export async function frenado(quien: string, limite: Limite): Promise<boolean> {
 }
 
 /**
+ * Cómo corre el período de un freno.
+ *
+ *   - `fija`: arranca con el primer intento y termina cuando termina, sin
+ *     importar lo que pase en el medio. Es la de las cuentas —un link, un
+ *     correo—.
+ *   - `deslizante`: cada intento la corre hasta `espera` después del último.
+ *     Es la de la conexión.
+ */
+export type Ventana = "fija" | "deslizante";
+
+/**
  * Cuenta un intento y contesta si con este ya hay que frenar. **En un solo
  * paso atómico**, y ahí está todo el punto.
  *
@@ -75,26 +86,46 @@ export async function frenado(quien: string, limite: Limite): Promise<boolean> {
  * eso quien acierta llama después a `olvidarErrores`, que borra la cuenta. Un
  * intento fallido no llama a nadie: ya quedó contado acá.
  *
- * La ventana se corre con cada intento: quien sigue probando no espera a que
- * se le venza la primera, espera a partir de la última. Si no, alcanzaría con
- * probar ocho, esperar el minuto y volver a probar ocho, para siempre.
+ * **Por cuenta, la ventana es fija; por conexión, deslizante.** La ventana se
+ * corría con cada intento en todos los frenos, y eso tenía un costado peor que
+ * el que venía a cerrar: el tope por cuenta lo puede tocar **cualquiera**, no
+ * solo el dueño. Con un intento cada nueve minutos contra un link —o contra el
+ * correo de alguien de la agencia— la cuenta no vencía nunca, y el dueño
+ * legítimo quedaba afuera para siempre sin haber hecho nada. Con la ventana
+ * fija, lo peor que puede hacer un tercero es gastarle el tope hasta que el
+ * período termine; después vuelve a entrar. Contra el que prueba en serio,
+ * ocho por período sigue siendo lento, y para eso están además el tope por
+ * hora de la puerta y el de la conexión —que sí es deslizante: esa conexión es
+ * del que prueba, y no hay un dueño a quien dejar afuera—.
  */
-export async function intentarYFrenar(quienEscrito: string, limite: Limite): Promise<boolean> {
+export async function intentarYFrenar(
+  quienEscrito: string,
+  limite: Limite,
+  ventana: Ventana = "fija"
+): Promise<boolean> {
   const quien = acotada(quienEscrito);
   const ahora = Date.now();
   let cuenta: Cuenta | undefined;
   try {
-    cuenta = await almacen.cambiar(quien, (actual) => ({
-      cuantos: actual && actual.hasta >= ahora ? actual.cuantos + 1 : 1,
-      hasta: ahora + limite.espera,
-    }));
+    cuenta = await almacen.cambiar(quien, (actual) => {
+      const sigue = actual && actual.hasta >= ahora;
+      if (!sigue) return { cuantos: 1, hasta: ahora + limite.espera };
+      return {
+        cuantos: actual.cuantos + 1,
+        hasta: ventana === "deslizante" ? ahora + limite.espera : actual.hasta,
+      };
+    });
   } catch (error) {
     // **Si no se pudo contar, se frena.** Pasa cuando llegan tantos intentos
     // juntos sobre la misma cuenta que el almacén no logra ordenarlos —se vio
     // con una ráfaga de veinte: trece reventaban con un error 500—. Eso ya es
     // una ráfaga, y la respuesta correcta a una ráfaga es «esperá», no dejarla
     // pasar ni tirar la pantalla abajo.
-    console.warn("[frenos] no se pudo contar el intento, se frena:", quien, error);
+    console.warn(
+      "[frenos] no se pudo contar el intento, se frena:",
+      paraElRegistro(quienEscrito),
+      sinQuien(error, quienEscrito)
+    );
     return true;
   }
   await barrerVencidas(ahora);
@@ -134,7 +165,11 @@ export async function reservarCupo(quienEscrito: string, limite: Limite): Promis
       return habia ? { cuantos: 1, hasta: ahora + limite.espera } : actual;
     });
   } catch (error) {
-    console.warn("[frenos] no se pudo reservar el cupo, no se usa:", quienEscrito, error);
+    console.warn(
+      "[frenos] no se pudo reservar el cupo, no se usa:",
+      paraElRegistro(quienEscrito),
+      sinQuien(error, quienEscrito)
+    );
     return false;
   }
   return habia;
@@ -155,7 +190,11 @@ export async function devolverCupo(quienEscrito: string): Promise<void> {
       return actual.cuantos > 1 ? { cuantos: actual.cuantos - 1, hasta: actual.hasta } : undefined;
     })
     .catch((error) => {
-      console.warn("[frenos] no se pudo devolver el cupo:", quienEscrito, error);
+      console.warn(
+        "[frenos] no se pudo devolver el cupo:",
+        paraElRegistro(quienEscrito),
+        sinQuien(error, quienEscrito)
+      );
     });
 }
 
@@ -184,7 +223,7 @@ export async function conexionFrenada(): Promise<boolean> {
   const ip =
     h.get("x-nf-client-connection-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim();
   if (!ip) return false;
-  return intentarYFrenar(`ip:${ip}`, POR_CONEXION);
+  return intentarYFrenar(`ip:${ip}`, POR_CONEXION, "deslizante");
 }
 
 /** Entró bien: la cuenta se va. */
@@ -200,6 +239,31 @@ export async function olvidarErrores(quien: string): Promise<void> {
 function acotada(quien: string): string {
   if (quien.length <= 100) return quien;
   return `${quien.slice(0, 40)}#${createHash("sha256").update(quien).digest("hex").slice(0, 32)}`;
+}
+
+/**
+ * Cómo se nombra una cuenta en los registros: la clase y una huella corta.
+ *
+ * **La cuenta es un secreto.** `portal:<token>` es el link del cliente entero
+ * —quien lo lee en el registro entra a su portal— y `puerta:<correo>` es el
+ * correo de alguien. Los registros los lee más gente y por más tiempo que la
+ * base, y van a parar a servicios de afuera. La huella alcanza para ver que
+ * varios avisos son de la misma cuenta, que es para lo único que sirve ahí.
+ */
+export function paraElRegistro(quien: string): string {
+  const clase = /^[a-z]+:/.exec(quien)?.[0] ?? "";
+  return `${clase}#${createHash("sha256").update(quien).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * El error, sin la cuenta adentro. El del almacén nombra el documento que no
+ * pudo guardar —«No se pudo guardar «portal:…»»—, y registrarlo tal cual
+ * volvía a escribir el token que `paraElRegistro` acababa de esconder.
+ */
+function sinQuien(error: unknown, quien: string): string {
+  const texto = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const huella = paraElRegistro(quien);
+  return texto.split(quien).join(huella).split(acotada(quien)).join(huella);
 }
 
 /** Una de cada tantas veces se barre: barrer en cada intento costaba leer la colección entera. */

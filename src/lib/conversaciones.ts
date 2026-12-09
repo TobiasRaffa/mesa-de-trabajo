@@ -20,7 +20,8 @@
 // pantalla dibuja distinto para que nadie los confunda con alguien hablando.
 
 import { randomUUID } from "node:crypto";
-import { coleccion, documento } from "@/lib/almacen";
+import { coleccion, documento, type Coleccion } from "@/lib/almacen";
+import { olvidarDelPedido, porPedido } from "@/lib/porPedido";
 
 export type Quien = "cliente" | "agencia" | "sistema";
 
@@ -74,7 +75,50 @@ type Hilo = {
 const esHilo = (v: unknown): v is Hilo =>
   Boolean(v) && typeof v === "object" && Array.isArray((v as Hilo).mensajes);
 
-const almacen = coleccion<Hilo>("conversaciones", esHilo);
+const hilos = coleccion<Hilo>("conversaciones", esHilo);
+
+/**
+ * Los hilos, con **cada uno leído una vez por pedido**.
+ *
+ * El sondeo del chat —cada pocos segundos, por cada chat abierto— pregunta dos
+ * cosas del mismo hilo: los mensajes y si hay algo anterior. Eran dos lecturas
+ * del mismo documento en cada vuelta. Recordado en el pedido, es una.
+ *
+ * **Lo que se escribe tira lo recordado de ese hilo**, después de escribir y
+ * también si falló: quien manda un mensaje y relee tiene que ver lo suyo.
+ */
+const almacen: Coleccion<Hilo> = {
+  ...hilos,
+  uno: (id) => porPedido(`conversacion:${id}`, () => hilos.uno(id)),
+  async cambiar(id, como) {
+    try {
+      return await hilos.cambiar(id, como);
+    } finally {
+      olvidarDelPedido(`conversacion:${id}`);
+    }
+  },
+  async guardar(id, valor) {
+    try {
+      return await hilos.guardar(id, valor);
+    } finally {
+      olvidarDelPedido(`conversacion:${id}`);
+    }
+  },
+  async guardarVarios(cambios) {
+    try {
+      return await hilos.guardarVarios(cambios);
+    } finally {
+      for (const id of Object.keys(cambios)) olvidarDelPedido(`conversacion:${id}`);
+    }
+  },
+  async borrar(id) {
+    try {
+      return await hilos.borrar(id);
+    } finally {
+      olvidarDelPedido(`conversacion:${id}`);
+    }
+  },
+};
 
 // ---------------------------------------------------------------------------
 // El techo

@@ -147,12 +147,13 @@ describe("regla 3 — el plazo avisa, no decide", () => {
       "descartar_cambios",
       "pedir_revision_extra",
       "habilitar_extra",
+      "rechazar_extra",
       "cerrar_revision",
       "reabrir",
       "cancelar",
     ];
     expect(eventos).not.toContain("vencer");
-    expect(eventos).toHaveLength(10);
+    expect(eventos).toHaveLength(11);
   });
 
   it("una pieza esperando al cliente se queda esperando para siempre", () => {
@@ -205,6 +206,7 @@ describe("nada se aprueba solo", () => {
       { tipo: "descartar_cambios" },
       { tipo: "pedir_revision_extra" },
       { tipo: "habilitar_extra" },
+      { tipo: "rechazar_extra" },
       { tipo: "cerrar_revision" },
       { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" },
       { tipo: "cancelar" },
@@ -275,6 +277,32 @@ describe("el tope de rondas", () => {
     expect(quedanRondas(p)).toBe(true);
   });
 
+  it("mientras espera la adicional, el cliente igual puede aprobar", () => {
+    // Pedir otra vuelta no lo ata: si decide que así está bien, aprueba sin
+    // esperar a que la agencia conteste.
+    const pedida: Pieza = { estado: "extra_pedida", ronda: 2, rondasIncluidas: 2, rondasExtra: 0 };
+    expect(aplicar(pedida, APROBAR)).toMatchObject({ ok: true, pieza: { estado: "final" } });
+  });
+
+  it("la agencia puede decir que no: vuelve al cliente sin sumar ronda", () => {
+    const pedida: Pieza = { estado: "extra_pedida", ronda: 2, rondasIncluidas: 2, rondasExtra: 0 };
+    const p = recorrer(pedida, { tipo: "rechazar_extra" });
+    expect(p).toEqual({ ...pedida, estado: "en_revision" });
+    expect(deQuienEsLaPelota(p)).toBe("cliente");
+    // Sigue agotada: puede aprobar o volver a pedir, pero no pedir cambios.
+    expect(aplicar(p, { tipo: "pedir_cambios" }).ok).toBe(false);
+    expect(aplicar(p, { tipo: "pedir_revision_extra" }).ok).toBe(true);
+    expect(aplicar(p, APROBAR).ok).toBe(true);
+  });
+
+  it("no se rechaza una adicional que nadie pidió", () => {
+    const otros: Estado[] = ["en_curso", "entregada", "en_revision", "cambios_marcados", "final"];
+    for (const estado of otros) {
+      const pieza: Pieza = { estado, ronda: 2, rondasIncluidas: 2, rondasExtra: 0 };
+      expect(aplicar(pieza, { tipo: "rechazar_extra" }).ok, estado).toBe(false);
+    }
+  });
+
   it("el sistema nunca suma una ronda solo", () => {
     // Sin el paso de una administradora, la pieza se queda frenada. Un sistema
     // que sumara rondas solo estaría regalando trabajo.
@@ -343,6 +371,7 @@ describe("cancelar", () => {
       { tipo: "descartar_cambios" },
       { tipo: "pedir_revision_extra" },
       { tipo: "habilitar_extra" },
+      { tipo: "rechazar_extra" },
       { tipo: "cerrar_revision" },
       { tipo: "reabrir", por: "Vale", motivo: "el cliente pidió volver atrás" },
       { tipo: "cancelar" },

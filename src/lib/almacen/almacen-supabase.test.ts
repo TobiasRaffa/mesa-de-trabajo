@@ -1,11 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { enSupabase } from "@/lib/almacen/enSupabase";
+import { enSupabase, todasLasFilas } from "@/lib/almacen/enSupabase";
 
 // Se prueba contra un PostgREST de mentira, que se porta como el de Supabase
 // en lo que importa acá: corta cada respuesta en 1000 filas **sin avisar**
-// (el «Max rows» que Supabase trae por omisión) y respeta `limit`/`offset`.
+// (el «Max rows» que Supabase trae por omisión), respeta `limit`/`offset` y,
+// si se le pide `Prefer: count=exact`, contesta el total en `Content-Range`.
 
-const TOPE_DEL_SERVIDOR = 1000;
+let topeDelServidor = 1000;
+/** Para probar un PostgREST que no manda el conteo. */
+let conConteo = true;
 
 type FilaGuardada = { coleccion: string; id: string; datos: unknown };
 let filas: FilaGuardada[] = [];
@@ -25,13 +28,16 @@ function coincideLike(patron: string, id: string): boolean {
   return new RegExp(`^${regex}$`, "s").test(id);
 }
 
-const fetchFalso = vi.fn(async (entrada: string | URL, opciones?: RequestInit) => {
+async function responder(entrada: string | URL, opciones?: RequestInit): Promise<Response> {
   const url = new URL(String(entrada));
   const metodo = opciones?.method ?? "GET";
   pedidos.push({ url: String(entrada), metodo });
 
   const q = url.searchParams;
-  let lista = filas.filter((f) => `eq.${f.coleccion}` === q.get("coleccion"));
+  // Sin filtro de colección es el respaldo, que pide todas.
+  let lista = q.has("coleccion")
+    ? filas.filter((f) => `eq.${f.coleccion}` === q.get("coleccion"))
+    : [...filas];
   const id = q.get("id");
   if (id?.startsWith("eq.")) lista = lista.filter((f) => f.id === id.slice(3));
   if (id?.startsWith("like.")) lista = lista.filter((f) => coincideLike(id.slice(5), f.id));
@@ -39,10 +45,19 @@ const fetchFalso = vi.fn(async (entrada: string | URL, opciones?: RequestInit) =
   if (metodo !== "GET") return new Response(null, { status: 204 });
 
   const offset = Number(q.get("offset") ?? 0);
-  const limit = Math.min(Number(q.get("limit") ?? Infinity), TOPE_DEL_SERVIDOR);
+  const limit = Math.min(Number(q.get("limit") ?? Infinity), topeDelServidor);
   const pagina = lista.slice(offset, offset + limit).map((f) => ({ id: f.id, datos: f.datos }));
-  return new Response(JSON.stringify(pagina), { status: 200 });
-});
+  const prefer = new Headers(opciones?.headers).get("Prefer") ?? "";
+  const headers: Record<string, string> = {};
+  if (conConteo && prefer.includes("count=exact")) {
+    headers["Content-Range"] =
+      pagina.length > 0
+        ? `${offset}-${offset + pagina.length - 1}/${lista.length}`
+        : `*/${lista.length}`;
+  }
+  return new Response(JSON.stringify(pagina), { status: 200, headers });
+}
+const fetchFalso = vi.fn(responder);
 
 const antes = { url: process.env.SUPABASE_URL, llave: process.env.SUPABASE_SERVICE_KEY };
 
@@ -52,6 +67,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchFalso);
   filas = [];
   pedidos = [];
+  topeDelServidor = 1000;
+  conConteo = true;
 });
 
 afterAll(() => {
@@ -105,6 +122,63 @@ describe("más de mil filas en una colección", () => {
   it("el orden tiene desempate, para que las páginas no se pisen", async () => {
     await enSupabase.coleccion("piezas", esPieza).todo();
     expect(decodeURIComponent(pedidos[0].url)).toContain("order=creado.asc,id.asc");
+  });
+});
+
+describe("las páginas salen a la vez, y el conteo es la guarda", () => {
+  const muchas = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ coleccion: "piezas", id: `p${i}`, datos: { n: i } }));
+
+  // Iban de a una: cinco mil piezas eran cinco viajes en fila. Con el conteo
+  // de la primera se sabe cuántas faltan y se piden juntas.
+  it("con el conteo de la primera, pide el resto juntas y trae todo", async () => {
+    filas = muchas(3500);
+    let enVuelo = 0;
+    let maximo = 0;
+    fetchFalso.mockImplementation(async (entrada, opciones) => {
+      enVuelo++;
+      maximo = Math.max(maximo, enVuelo);
+      await new Promise((r) => setTimeout(r, 5));
+      enVuelo--;
+      return responder(entrada, opciones);
+    });
+
+    try {
+      const todo = await enSupabase.coleccion("piezas", esPieza).todo();
+      expect(Object.keys(todo)).toHaveLength(3500);
+      expect(todo.p3499).toEqual({ n: 3499 });
+      expect(pedidos).toHaveLength(4);
+      expect(maximo, "Las páginas siguientes salieron en fila").toBe(3);
+    } finally {
+      fetchFalso.mockImplementation(responder);
+    }
+  });
+
+  // Antes se seguía hasta una página corta: con «Max rows» en 500, la primera
+  // ya volvía corta y la lectura terminaba ahí, callada, con lo demás perdido.
+  it("si «Max rows» bajó y las páginas llegan cortas, falla en vez de perder filas", async () => {
+    filas = muchas(1500);
+    topeDelServidor = 500;
+    await expect(enSupabase.coleccion("piezas", esPieza).todo()).rejects.toThrow(/Max rows/);
+  });
+
+  it("lo mismo para el respaldo", async () => {
+    filas = muchas(1500);
+    topeDelServidor = 500;
+    await expect(todasLasFilas()).rejects.toThrow(/Max rows/);
+  });
+
+  it("sin conteo, sigue página por página como antes", async () => {
+    filas = muchas(2500);
+    conConteo = false;
+    const todo = await enSupabase.coleccion("piezas", esPieza).todo();
+    expect(Object.keys(todo)).toHaveLength(2500);
+    expect(pedidos).toHaveLength(3);
+  });
+
+  it("cada pedido lleva tiempo límite", async () => {
+    await enSupabase.coleccion("piezas", esPieza).todo();
+    expect(fetchFalso.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 });
 

@@ -102,11 +102,21 @@ export async function avisar(opciones: {
   carpeta: string;
   /** El nombre de la pieza, o el resumen. Va adentro del texto. */
   detalle?: string;
+  /**
+   * La pieza de la que se trata, si el aviso es de una sola.
+   *
+   * **Sin esto, el responsable puesto en la pieza no se enteraba.** La
+   * herencia es cliente → carpeta → archivo, y el árbol deja asignar un
+   * archivo suelto a otra persona; pero el aviso empezaba a subir desde la
+   * carpeta, así que le llegaba a quien lleva la carpeta y no a quien lleva
+   * la pieza.
+   */
+  piezaId?: string;
 }): Promise<boolean> {
   // **Contesta si el aviso quedó anotado.** Como nunca lanza, quien necesita
   // saber si salió —los recordatorios, que si no lo dan por mandado para
   // siempre— no tenía otra forma de enterarse.
-  const { clase, clienteId, cliente, carpetaId, carpeta, detalle } = opciones;
+  const { clase, clienteId, cliente, carpetaId, carpeta, detalle, piezaId } = opciones;
 
   // **Contesta si el aviso llegó a alguien, no si todo salió perfecto.** Se
   // mandaba el correo y después se anotaba el aviso; si fallaba lo segundo,
@@ -170,7 +180,7 @@ export async function avisar(opciones: {
     // asunto ya lo nombra.
     const texto = comoSeCuenta(clase, carpeta, detalle);
 
-    const quienes = await aQuienesLesToca(clienteId, carpetaId);
+    const quienes = await aQuienesLesToca(clienteId, carpetaId, piezaId);
     const conCorreo = quienes.filter((p) => p.correo);
 
     let estado: Awaited<ReturnType<typeof mandarCorreo>> = { estado: "sin_configurar" };
@@ -237,11 +247,12 @@ export async function avisar(opciones: {
  */
 async function aQuienesLesToca(
   clienteId: string,
-  carpetaId: string
+  carpetaId: string,
+  piezaId?: string
 ): Promise<Persona[]> {
   const [todos, responsable] = await Promise.all([
     quienesRecibenTodo(),
-    quienLlevaEsto(clienteId, carpetaId),
+    quienLlevaEsto(clienteId, carpetaId, piezaId),
   ]);
 
   // **«Recibe todo» quiere decir todo lo suyo.** Quien lleva dos cuentas de
@@ -262,14 +273,20 @@ async function aQuienesLesToca(
 /** Quien lleva este trabajo, subiendo escalón por escalón hasta el cliente. */
 async function quienLlevaEsto(
   clienteId: string,
-  carpetaId: string
+  carpetaId: string,
+  piezaId?: string
 ): Promise<Persona | null> {
   // La cadena va de abajo hacia arriba, así que el primer escalón que tenga
   // algo puesto es el que manda.
   const cadena = await cadenaHasta(carpetaId, clienteId);
   // Si Drive no contesta, quedan los dos extremos: es lo que se miraba antes y
   // sigue siendo mejor que no avisarle a nadie.
-  const escalones = cadena.length > 0 ? cadena : [carpetaId, clienteId];
+  const deCarpetas = cadena.length > 0 ? cadena : [carpetaId, clienteId];
+  // **La pieza es el primer escalón.** Es el nivel más fino de la herencia
+  // (cliente → carpeta → archivo): si alguien la tiene puesta, manda sobre lo
+  // que diga la carpeta, igual que en el árbol de gestión.
+  const escalones =
+    piezaId && !deCarpetas.includes(piezaId) ? [piezaId, ...deCarpetas] : deCarpetas;
 
   const puestos = await responsablesDe(escalones);
   for (const escalon of escalones) {

@@ -183,3 +183,18 @@ describe("con qué filtros abre el tablero", () => {
     expect(alAbrir([banners], YO).quien).toBe(YO);
   });
 });
+
+describe("«lo mío» mira también las piezas", () => {
+  it("una carpeta de otra pasa si tiene una pieza puesta a mi nombre", () => {
+    const c = carpeta({
+      carpetaId: "banners",
+      responsableQueCorre: "nari",
+      responsablesDePiezas: ["delfi"],
+    });
+
+    expect(filtrar([c], { ...SIN_FILTROS, quien: "delfi" }).map((x) => x.carpetaId)).toEqual([
+      "banners",
+    ]);
+    expect(filtrar([c], { ...SIN_FILTROS, quien: "otra" })).toEqual([]);
+  });
+});

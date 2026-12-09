@@ -25,6 +25,12 @@ vi.mock("@/lib/carpetas", () => ({
 }));
 vi.mock("@/lib/permisos", () => ({ cadenaHasta: vi.fn(async () => []) }));
 vi.mock("@/lib/avisar", () => ({ avisar: vi.fn(async () => {}) }));
+// Lo escondido se decide en los ajustes; acá se dice a mano qué archivo lo está.
+const { escondidos } = vi.hoisted(() => ({ escondidos: new Set<string>() }));
+vi.mock("@/lib/ajustes", async (original) => ({
+  ...(await original<typeof import("@/lib/ajustes")>()),
+  escondidosEntre: vi.fn(async (ids: string[]) => new Set(ids.filter((i) => escondidos.has(i)))),
+}));
 vi.mock("@/lib/conversaciones", async (original) => ({
   ...(await original<typeof import("@/lib/conversaciones")>()),
   anotarHito: vi.fn(async () => {}),
@@ -53,6 +59,7 @@ const PIEZA = "logos::listo.jpeg";
 const PERMITIDOS = ["estado", "ronda", "rondasExtra", "cambios", "enviada"];
 
 beforeEach(() => {
+  escondidos.clear();
   for (const k of Object.keys(guardado)) delete guardado[k];
   guardado[PIEZA] = {
     carpetaId: CARPETA,
@@ -92,7 +99,7 @@ describe("las acciones del portal devuelven solo lo que la pantalla usa", () => 
   });
 
   it("escribir cambios tampoco", async () => {
-    const r = await guardarCambiosDePieza(CARPETA, PIEZA, [{ id: "c1", texto: "más grande" }]);
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "más grande", id: "c1" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
 
@@ -101,7 +108,7 @@ describe("las acciones del portal devuelven solo lo que la pantalla usa", () => 
   });
 
   it("enviar la revisión no devuelve el resto de la carpeta", async () => {
-    await guardarCambiosDePieza(CARPETA, PIEZA, [{ id: "c1", texto: "más grande" }]);
+    await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "más grande", id: "c1" });
 
     const r = await enviarRevision(CARPETA);
     expect(r.ok).toBe(true);
@@ -162,9 +169,10 @@ describe("un pedido que vino de Drive y el cliente corrigió en el portal", () =
       comentariosCopiados: ["c1"],
     };
 
-    const r = await guardarCambiosDePieza(CARPETA, PIEZA, [
-      { id: "drive:c1", texto: "Cambiar el verde por el azul de la marca" },
-    ]);
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, {
+      editar: "drive:c1",
+      texto: "Cambiar el verde por el azul de la marca",
+    });
 
     expect(r.ok).toBe(true);
     const cambios = (guardado[PIEZA] as { cambios: Array<{ id: string; texto: string }> }).cambios;
@@ -182,7 +190,7 @@ describe("un pedido que vino de Drive y el cliente corrigió en el portal", () =
       comentariosCopiados: ["c1"],
     };
 
-    await guardarCambiosDePieza(CARPETA, PIEZA, [{ id: "drive:c1", texto: "V1 · Cambiar el verde" }]);
+    await guardarCambiosDePieza(CARPETA, PIEZA, { editar: "drive:c1", texto: "V1 · Cambiar el verde" });
 
     const cambios = (guardado[PIEZA] as { cambios: Array<{ id: string }> }).cambios;
     expect(cambios.map((c) => c.id)).toEqual(["drive:c1"]);
@@ -190,14 +198,12 @@ describe("un pedido que vino de Drive y el cliente corrigió en el portal", () =
 });
 
 describe("dos cambios con el mismo id", () => {
-  // Lo que llega lo arma el navegador; un reintento o un pedido armado a mano
-  // podía traer dos con el mismo id. Se guardaban los dos, y la cuenta de «cada
-  // cambio es uno» se rompía. Se juntan por id y gana el último texto.
+  // Un reintento después de un corte manda dos veces el mismo pedido. Se
+  // guardaban los dos, y la cuenta de «cada cambio es uno» se rompía. Gana el
+  // último texto.
   it("quedan uno solo, con el último texto", async () => {
-    const r = await guardarCambiosDePieza(CARPETA, PIEZA, [
-      { id: "c1", texto: "primero" },
-      { id: "c1", texto: "segundo" },
-    ]);
+    await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "primero", id: "c1" });
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "segundo", id: "c1" });
 
     expect(r.ok).toBe(true);
     const cambios = (guardado[PIEZA] as { cambios: Array<{ id: string; texto: string }> }).cambios;
@@ -214,5 +220,148 @@ describe("el aviso al equipo nombra el trabajo, no el archivo", () => {
     const detalle = vi.mocked(avisar).mock.calls.at(-1)?.[0].detalle ?? "";
     expect(detalle).toMatch(/^la v1 de listo\b/);
     expect(detalle).not.toContain(".jpeg");
+  });
+});
+
+type Guardada = {
+  estado: string;
+  ronda: number;
+  cambios: Array<{ id: string; texto: string }>;
+  enviada: boolean;
+};
+const laGuardada = (id = PIEZA) => guardado[id] as Guardada;
+
+describe("la lista de cambios se toca de a una operación", () => {
+  // Llegaba la lista entera armada con la foto del navegador, y se guardaba
+  // tal cual: el pedido que entró desde un comentario de Drive mientras el
+  // cliente escribía se borraba para siempre.
+  it("agregar uno no borra el que entró desde Drive en el medio", async () => {
+    guardado[PIEZA] = {
+      ...(guardado[PIEZA] as object),
+      estado: "cambios_marcados",
+      cambios: [{ id: "drive:X", texto: "Cambiar el verde" }],
+      comentariosCopiados: ["X"],
+    };
+
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "más grande", id: "nuevo" });
+
+    expect(r.ok).toBe(true);
+    expect(laGuardada().cambios).toEqual([
+      { id: "drive:X", texto: "Cambiar el verde" },
+      { id: "nuevo", texto: "más grande" },
+    ]);
+  });
+
+  it("corregir uno que ya no está no lo resucita", async () => {
+    guardado[PIEZA] = { ...(guardado[PIEZA] as object), estado: "cambios_marcados", cambios: [] };
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, { editar: "drive:X", texto: "otra cosa" });
+    expect(r.ok).toBe(false);
+    expect(laGuardada().cambios).toEqual([]);
+  });
+
+  it("un pedido nuevo no puede decir que viene de Drive", async () => {
+    const r = await guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "hola", id: "drive:falso" });
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("enviar la revisión no quema una vuelta sin cambios", () => {
+  const OTRA = "logos::borrador secreto.jpeg";
+
+  it("la que está marcada sin un solo pedido se queda como estaba", async () => {
+    guardado[PIEZA] = { ...(guardado[PIEZA] as object), estado: "cambios_marcados", cambios: [] };
+    guardado[OTRA] = {
+      ...(guardado[PIEZA] as object),
+      archivos: ["f-borrador"],
+      estado: "cambios_marcados",
+      cambios: [{ id: "c1", texto: "más grande" }],
+    };
+    const { avisar } = await import("@/lib/avisar");
+    vi.mocked(avisar).mockClear();
+
+    const r = await enviarRevision(CARPETA);
+
+    expect(r).toMatchObject({ ok: true, cuantas: 1 });
+    expect(laGuardada()).toMatchObject({ estado: "cambios_marcados", ronda: 0, enviada: false });
+    expect(laGuardada(OTRA).enviada).toBe(true);
+    // El aviso nombra solo la que viajó, y va a quien la lleva.
+    const aviso = vi.mocked(avisar).mock.calls.at(-1)?.[0];
+    expect(aviso).toMatchObject({ clase: "envio_revision", piezaId: OTRA });
+    expect(aviso?.detalle).toContain("borrador");
+    expect(aviso?.detalle).not.toContain("listo");
+  });
+});
+
+describe("se aprueba lo que el cliente vio", () => {
+  it("con la vuelta que tiene en pantalla, aprueba", async () => {
+    const r = await moverPieza(CARPETA, PIEZA, { tipo: "aprobar", por: "Lu" }, { archivo: "f-listo" });
+    expect(r.ok).toBe(true);
+  });
+
+  it("si le entregaron otra mientras miraba, no aprueba la que no vio", async () => {
+    // La pantalla del cliente muestra la V1; el equipo entregó la V2.
+    guardado[PIEZA] = {
+      ...(guardado[PIEZA] as object),
+      versionEntregada: 2,
+      archivoEntregado: "f-listo2",
+    };
+
+    const r = await moverPieza(CARPETA, PIEZA, { tipo: "aprobar", por: "Lu" }, { archivo: "f-listo" });
+
+    expect(r).toEqual({ ok: false, motivo: "Hay una versión nueva. Mirala antes de aprobar." });
+    expect(laGuardada().estado).toBe("entregada");
+  });
+});
+
+describe("una pieza con un archivo escondido no es del cliente", () => {
+  it("no se aprueba ni se le avisa a nadie", async () => {
+    escondidos.add("f-listo2");
+    const { avisar } = await import("@/lib/avisar");
+    vi.mocked(avisar).mockClear();
+
+    const r = await moverPieza(CARPETA, PIEZA, { tipo: "aprobar", por: "Lu" });
+
+    expect(r.ok).toBe(false);
+    expect(laGuardada().estado).toBe("entregada");
+    expect(avisar).not.toHaveBeenCalled();
+  });
+
+  it("y enviar la revisión la saltea", async () => {
+    guardado[PIEZA] = {
+      ...(guardado[PIEZA] as object),
+      estado: "cambios_marcados",
+      cambios: [{ id: "c1", texto: "más grande" }],
+    };
+    escondidos.add("f-listo");
+
+    const r = await enviarRevision(CARPETA);
+
+    expect(r).toMatchObject({ ok: true, cuantas: 0 });
+    expect(laGuardada().enviada).toBe(false);
+  });
+});
+
+describe("pedir cambios no avisa con la lista vacía", () => {
+  it("el aviso llega con el envío, no al tocar el botón", async () => {
+    const { avisar } = await import("@/lib/avisar");
+    vi.mocked(avisar).mockClear();
+    guardado[PIEZA] = { ...(guardado[PIEZA] as object), estado: "en_revision" };
+
+    const r = await moverPieza(CARPETA, PIEZA, { tipo: "pedir_cambios" });
+
+    expect(r.ok).toBe(true);
+    expect(avisar).not.toHaveBeenCalled();
+  });
+});
+
+describe("con la galleta vencida", () => {
+  it("dice que venció el acceso, no que la carpeta no existe", async () => {
+    vi.mocked(entradaDe).mockResolvedValueOnce(null);
+    const r = await moverPieza(CARPETA, PIEZA, { tipo: "abrir" });
+    expect(r).toEqual({
+      ok: false,
+      motivo: "Tu acceso venció. Volvé a abrir el link.",
+      sinAcceso: true,
+    });
   });
 });

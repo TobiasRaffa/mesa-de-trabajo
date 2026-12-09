@@ -10,18 +10,20 @@ vi.mock("@/lib/almacen", async () => (await import("@/lib/almacen/enMemoria")).m
 const { galletaValida, valorDeGalleta } = await import("@/lib/acceso");
 
 const TOKEN = "TokenDePrueba016";
+const CLI = { id: "cli" };
+const con = (tagDesde?: number) => ({ id: "cli", tagDesde });
 
 describe("la galleta del portal", () => {
   it("abre el link para el que se firmó", async () => {
-    const valor = await valorDeGalleta(TOKEN);
-    expect(await galletaValida(TOKEN, valor)).toBe(true);
+    const valor = await valorDeGalleta(TOKEN, CLI);
+    expect(await galletaValida(TOKEN, valor, CLI)).toBe(true);
   });
 
   it("deja de valer si después le cambiaron el tag al cliente", async () => {
     const tagViejo = Date.now() - 60_000;
-    const valor = await valorDeGalleta(TOKEN, tagViejo);
-    expect(await galletaValida(TOKEN, valor, tagViejo)).toBe(true);
-    expect(await galletaValida(TOKEN, valor, Date.now())).toBe(false);
+    const valor = await valorDeGalleta(TOKEN, con(tagViejo));
+    expect(await galletaValida(TOKEN, valor, con(tagViejo))).toBe(true);
+    expect(await galletaValida(TOKEN, valor, con(Date.now()))).toBe(false);
   });
 
   // **Sin margen.** Antes se comparaban fechas con dos segundos de tolerancia:
@@ -30,28 +32,37 @@ describe("la galleta del portal", () => {
   it("una galleta del tag anterior falla aunque se haya emitido después del cambio", async () => {
     const tagViejo = Date.now() - 60_000;
     const tagNuevo = Date.now() - 1000;
-    const valor = await valorDeGalleta(TOKEN, tagViejo, Date.now());
-    expect(await galletaValida(TOKEN, valor, tagNuevo)).toBe(false);
-    expect(await galletaValida(TOKEN, await valorDeGalleta(TOKEN, tagNuevo), tagNuevo)).toBe(true);
+    const valor = await valorDeGalleta(TOKEN, con(tagViejo), Date.now());
+    expect(await galletaValida(TOKEN, valor, con(tagNuevo))).toBe(false);
+    expect(await galletaValida(TOKEN, await valorDeGalleta(TOKEN, con(tagNuevo)), con(tagNuevo))).toBe(true);
   });
 
   it("no acepta una de más de treinta días ni una del futuro, aunque esté bien firmada", async () => {
     const dia = 24 * 60 * 60 * 1000;
-    const vieja = await valorDeGalleta(TOKEN, undefined, Date.now() - 31 * dia);
-    expect(await galletaValida(TOKEN, vieja)).toBe(false);
-    const casiVencida = await valorDeGalleta(TOKEN, undefined, Date.now() - 29 * dia);
-    expect(await galletaValida(TOKEN, casiVencida)).toBe(true);
+    const vieja = await valorDeGalleta(TOKEN, con(), Date.now() - 31 * dia);
+    expect(await galletaValida(TOKEN, vieja, CLI)).toBe(false);
+    const casiVencida = await valorDeGalleta(TOKEN, con(), Date.now() - 29 * dia);
+    expect(await galletaValida(TOKEN, casiVencida, CLI)).toBe(true);
 
-    const delFuturo = await valorDeGalleta(TOKEN, undefined, Date.now() + 5 * 60_000);
-    expect(await galletaValida(TOKEN, delFuturo)).toBe(false);
-    const relojAdelantado = await valorDeGalleta(TOKEN, undefined, Date.now() + 30_000);
-    expect(await galletaValida(TOKEN, relojAdelantado)).toBe(true);
+    const delFuturo = await valorDeGalleta(TOKEN, con(), Date.now() + 5 * 60_000);
+    expect(await galletaValida(TOKEN, delFuturo, CLI)).toBe(false);
+    const relojAdelantado = await valorDeGalleta(TOKEN, con(), Date.now() + 30_000);
+    expect(await galletaValida(TOKEN, relojAdelantado, CLI)).toBe(true);
   });
 
   it("no abre otro link ni acepta una inventada", async () => {
-    const valor = await valorDeGalleta(TOKEN);
-    expect(await galletaValida("OtroTokenDe16ch", valor)).toBe(false);
-    expect(await galletaValida(TOKEN, "123.firmafalsa")).toBe(false);
-    expect(await galletaValida(TOKEN, undefined)).toBe(false);
+    const valor = await valorDeGalleta(TOKEN, CLI);
+    expect(await galletaValida("OtroTokenDe16ch", valor, CLI)).toBe(false);
+    expect(await galletaValida(TOKEN, "123.firmafalsa", CLI)).toBe(false);
+    expect(await galletaValida(TOKEN, undefined, CLI)).toBe(false);
+  });
+
+  // **La galleta es del cliente que puso la clave.** Firmaba solo el link: si
+  // la carpeta del link se mudaba a otro cliente, la galleta ganada con la
+  // clave del primero abría la carpeta en el segundo.
+  it("no abre el mismo link para otro cliente", async () => {
+    const valor = await valorDeGalleta(TOKEN, { id: "cliente-a", tagDesde: 5 });
+    expect(await galletaValida(TOKEN, valor, { id: "cliente-a", tagDesde: 5 })).toBe(true);
+    expect(await galletaValida(TOKEN, valor, { id: "cliente-b", tagDesde: 5 })).toBe(false);
   });
 });

@@ -285,6 +285,7 @@ export function TableroPorCliente({
         onCambiar={setFiltros}
         cuantos={aLaVista.length}
         yo={yo}
+        equipo={equipo}
       />
 
       {hayFiltros(filtros) && aLaVista.length === 0 ? (

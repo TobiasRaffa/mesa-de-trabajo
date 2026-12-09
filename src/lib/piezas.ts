@@ -19,6 +19,7 @@ import { aplicar, type Estado } from "@/dominio/pieza";
 import { archivosDe, esQueNoEsta, metadatosArchivo, type ArchivoDrive } from "@/lib/google";
 import { mudarPublicacion } from "@/lib/publicaciones";
 import { mudarPlazo } from "@/lib/plazos";
+import { mudarRecordatorios } from "@/lib/marcasDeRecordatorios";
 import { mudarResponsable } from "@/lib/responsables";
 import { porPedido } from "@/lib/porPedido";
 // Los hitos y cómo se leen viven en el dominio: los necesita una pantalla, y
@@ -143,6 +144,10 @@ const cajaDePiezas = () =>
     // La **promesa**, no el resultado: dos lecturas que salen a la vez tienen
     // que colgarse del mismo viaje, no hacer dos.
     pedido: null as Promise<Record<string, EstadoDePieza>> | null,
+    /** El índice de lo de arriba. Se tira en cada escritura: ver `alDiaElRecuerdo`. */
+    indice: null as Promise<IndiceDePiezas> | null,
+    /** Lo que ya contestó `estadosDe`, por carpeta y piezas. Ver `estadosDe`. */
+    estados: new Map<string, Promise<Record<string, EstadoDePieza>>>(),
   }));
 
 function todasLasPiezas(): Promise<Record<string, EstadoDePieza>> {
@@ -156,33 +161,126 @@ function todasLasPiezas(): Promise<Record<string, EstadoDePieza>> {
   return caja.pedido;
 }
 
+/** Una ficha con su lugar en la colección: el orden decide empates (ver `laFicha`). */
+type Entrada = { id: string; pieza: EstadoDePieza; lugar: number };
+
 /**
- * **La única forma de escribir piezas**, y por eso.
+ * Las piezas ordenadas por las preguntas que se les hacen.
+ *
+ * **Leer la colección una vez por pedido no alcanzaba: después se la recorría
+ * entera por cada carpeta.** Las huérfanas, las mudadas, las anotadas, las
+ * aprobadas que se fueron y las que vienen de otra carpeta eran cinco vueltas
+ * por toda la colección —una normalizando cada pieza ajena— por cada carpeta
+ * del árbol. Con doscientas carpetas y cinco mil piezas, un render se iba en
+ * segundos de CPU contando lo mismo. Con esto se recorre una sola vez y cada
+ * carpeta pregunta por lo suyo.
+ *
+ * Se arma con los **campos crudos**, sin `normalizar`, y por eso cada campo
+ * replica exactamente lo que miraba la vuelta de antes: `carpetaId`, `mudada`
+ * y `estado` se comparaban crudos; el estado y los archivos de las candidatas
+ * de otra carpeta se miraban normalizados, y normalizar ahí es quedarse con
+ * los textos de `archivos` y no tomar por cerrado un estado que no existe.
+ */
+type IndiceDePiezas = {
+  /** Por el prefijo de la clave, `carpeta::nombre`: lo que es de la carpeta por nombre. */
+  porPrefijo: Map<string, Entrada[]>;
+  /** Por el `carpetaId` guardado adentro de la ficha. */
+  porCarpeta: Map<string, Entrada[]>;
+  /** Por cada archivo de Drive anotado, solo las que no están cerradas. */
+  abiertasPorArchivo: Map<string, Entrada[]>;
+  /** Las que esperan una revisión adicional. */
+  extraPedidas: Entrada[];
+};
+
+function agregar(mapa: Map<string, Entrada[]>, clave: string, entrada: Entrada) {
+  const lista = mapa.get(clave);
+  if (lista) lista.push(entrada);
+  else mapa.set(clave, [entrada]);
+}
+
+function indexar(todo: Record<string, EstadoDePieza>): IndiceDePiezas {
+  const indice: IndiceDePiezas = {
+    porPrefijo: new Map(),
+    porCarpeta: new Map(),
+    abiertasPorArchivo: new Map(),
+    extraPedidas: [],
+  };
+  let lugar = 0;
+  for (const [id, pieza] of Object.entries(todo)) {
+    const entrada: Entrada = { id, pieza, lugar: lugar++ };
+    // Las piezas viejas se guardaban con el id del archivo, sin `::`: no son
+    // de ninguna carpeta por nombre, igual que antes con `startsWith`.
+    const corte = id.indexOf("::");
+    if (corte >= 0) agregar(indice.porPrefijo, id.slice(0, corte), entrada);
+    agregar(indice.porCarpeta, pieza.carpetaId, entrada);
+
+    const crudo = pieza as unknown as Record<string, unknown>;
+    if (crudo.estado === "extra_pedida") indice.extraPedidas.push(entrada);
+    if (crudo.estado !== "final" && crudo.estado !== "cancelada" && Array.isArray(crudo.archivos)) {
+      // Un archivo repetido en la misma ficha la anotaría dos veces.
+      for (const a of new Set(crudo.archivos)) {
+        if (typeof a === "string") agregar(indice.abiertasPorArchivo, a, entrada);
+      }
+    }
+  }
+  return indice;
+}
+
+/**
+ * El índice de las piezas, armado **una vez por pedido** y vuelto a armar
+ * solo después de una escritura.
+ */
+function indiceDePiezas(): Promise<IndiceDePiezas> {
+  const caja = cajaDePiezas();
+  const armado = (caja.indice ??= todasLasPiezas().then(indexar));
+  armado.catch(() => {
+    if (caja.indice === armado) caja.indice = null;
+  });
+  return armado;
+}
+
+/**
+ * **Lo que se escribe se le anota al recuerdo**, y por eso.
  *
  * El recuerdo de arriba es una optimización, y una optimización que contesta
  * distinto que la base es un error con otro nombre: una acción que guarda una
  * pieza y después lee la carpeta vería la foto de **antes** de su propia
- * escritura. Que las tres escrituras del módulo pasen por acá hace que eso no
- * dependa de que alguien se acuerde —hay un guardián en `cimientos.test.ts` que
- * verifica que nadie escriba por otro lado—.
+ * escritura.
+ *
+ * **Las piezas se escriben solo con `almacen.cambiar` y una guarda**, nunca a
+ * ciegas: `escribirSiSigueComoSeLeyo`, `mudarSiSigueComoSeLeyo` y
+ * `cambiarPieza`. Había un `escribir` con `guardarVarios` para las mudanzas de
+ * nombre, y era justo el que podía deshacer una aprobación que llegaba en el
+ * medio. Hay un guardián en `cimientos.test.ts` que verifica que nadie vuelva a
+ * escribir a ciegas.
  *
  * Se le anota encima al recuerdo en vez de tirarlo: acá ya sabemos exactamente
  * qué cambió, y tirarlo obligaría a volver a leer la colección entera en la
  * carpeta siguiente del mismo render, que es justo lo que esto vino a evitar.
  * Si nadie leyó todavía, no hay nada que poner al día.
  */
-async function escribir(cambios: Record<string, EstadoDePieza | undefined>): Promise<void> {
-  if (Object.keys(cambios).length === 0) return;
-  await almacen.guardarVarios(cambios);
-
+async function alDiaElRecuerdo(
+  quedaron: Record<string, EstadoDePieza | undefined>
+): Promise<void> {
+  // Sin nada escrito no hay nada que poner al día: `estadosDe` pasa por acá
+  // siempre, y tirar lo recordado sin motivo era volver a calcular todo.
+  if (Object.keys(quedaron).length === 0) return;
   const caja = cajaDePiezas();
+  // Lo que ya contestó `estadosDe` salió de la foto de antes: se tira ya, antes
+  // de esperar nada, para que nadie lo tome en el medio.
+  caja.estados.clear();
   if (!caja.pedido) return;
-
   const leido = await caja.pedido;
-  for (const [id, valor] of Object.entries(cambios)) {
+  for (const [id, valor] of Object.entries(quedaron)) {
     if (valor === undefined) delete leido[id];
     else leido[id] = valor;
   }
+  // **El índice sí se tira**, en el mismo paso sincrónico que la anotación:
+  // ponerlo al día a mano sería repetir acá cada regla de `indexar`, y la
+  // primera que se olvidara dejaría a la carpeta siguiente mirando una ficha
+  // que ya se mudó. Rearmarlo es una vuelta, no una por carpeta.
+  caja.indice = null;
+  caja.estados.clear();
 }
 
 const ESTADOS: Estado[] = [
@@ -303,9 +401,41 @@ const almacen = coleccion<EstadoDePieza>("piezas", esPieza);
  */
 export async function estadosDe(
   carpetaId: string,
-  piezas: Array<{ id: string; archivos: string[]; masVieja?: string; version?: number }>
+  piezas: PiezasPorEstado
 ): Promise<Record<string, EstadoDePieza>> {
-  const todo = await todasLasPiezas();
+  // **Una vez por pedido para la misma carpeta y las mismas piezas.** La ficha
+  // de una carpeta pregunta lo mismo dos veces —el árbol y las estadísticas—,
+  // y cada vez era deducir de nuevo y, a veces, preguntarle a Drive por las
+  // fichas de otra carpeta. Lo que se escribe en el medio tira lo recordado
+  // (`alDiaElRecuerdo`), así que nadie ve una foto de antes de su escritura.
+  // Cada quien recibe su copia: lo devuelto se puede tocar sin pisar al otro.
+  const caja = cajaDePiezas();
+  const clave = JSON.stringify([carpetaId, piezas]);
+  let pedido = caja.estados.get(clave);
+  if (!pedido) {
+    const nuevo = calcularEstados(carpetaId, piezas);
+    caja.estados.set(clave, nuevo);
+    // Lo que falló no se recuerda: el siguiente vuelve a intentar.
+    nuevo.catch(() => {
+      if (caja.estados.get(clave) === nuevo) caja.estados.delete(clave);
+    });
+    pedido = nuevo;
+  }
+  return { ...(await pedido) };
+}
+
+type PiezasPorEstado = Array<{
+  id: string;
+  archivos: string[];
+  masVieja?: string;
+  version?: number;
+}>;
+
+async function calcularEstados(
+  carpetaId: string,
+  piezas: PiezasPorEstado
+): Promise<Record<string, EstadoDePieza>> {
+  const [todo, indice] = await Promise.all([todasLasPiezas(), indiceDePiezas()]);
 
   const salida: Record<string, EstadoDePieza> = {};
   const aGuardar: Record<string, EstadoDePieza | undefined> = {};
@@ -327,9 +457,10 @@ export async function estadosDe(
    * cuál es cuál—: lo que se arregla es la mudanza de la ficha cuando la pieza
    * es demostrablemente la misma.
    */
-  const huerfanas = Object.entries(todo).filter(
-    ([clave]) => clave.startsWith(`${carpetaId}::`) && !piezas.some((p) => p.id === clave)
-  );
+  const deAhora = new Set(piezas.map((p) => p.id));
+  const huerfanas: Array<[string, EstadoDePieza]> = (indice.porPrefijo.get(carpetaId) ?? [])
+    .filter((e) => !deAhora.has(e.id))
+    .map((e) => [e.id, e.pieza]);
 
   /**
    * Las fichas de **otras** carpetas cuyo archivo se mudó a esta.
@@ -351,12 +482,18 @@ export async function estadosDe(
    * tiene que quedarse en su carpeta de trabajo.
    */
   const deEstaCarpeta = new Set(piezas.flatMap((p) => p.archivos));
-  const candidatasDeOtra = Object.entries(todo).filter(([clave, guardada]) => {
-    if (clave.startsWith(`${carpetaId}::`)) return false;
-    const n = normalizar(guardada);
-    if (n.estado === "final" || n.estado === "cancelada") return false;
-    return (n.archivos ?? []).some((a) => deEstaCarpeta.has(a));
-  });
+  // Se pregunta por archivo en vez de recorrer la colección: el índice ya dejó
+  // afuera las aprobadas y las canceladas. El orden es el de la colección,
+  // como cuando se la recorría entera, porque `laFicha` adopta la primera.
+  const candidatas = new Map<string, Entrada>();
+  for (const archivo of deEstaCarpeta) {
+    for (const e of indice.abiertasPorArchivo.get(archivo) ?? []) {
+      if (!e.id.startsWith(`${carpetaId}::`)) candidatas.set(e.id, e);
+    }
+  }
+  const candidatasDeOtra = [...candidatas.values()]
+    .sort((a, b) => a.lugar - b.lugar)
+    .map((e) => [e.id, e.pieza] as const);
   const confirmadas = await Promise.all(
     candidatasDeOtra.map(async ([clave, guardada]) => {
       const n = normalizar(guardada);
@@ -509,19 +646,16 @@ export async function estadosDe(
   // escribe solo si sigue como se leyó; si cambió, gana lo que hizo la persona
   // y esto se vuelve a deducir en la próxima carga.
   //
-  // Las mudanzas de nombre son la excepción: borrar la ficha vieja y escribirla
-  // bajo el nombre nuevo tiene que ser una sola cosa, o la pieza queda en
-  // ningún lado o en los dos.
+  // Las mudanzas de nombre también, aunque en dos pasos: ver
+  // `mudarSiSigueComoSeLeyo`.
   const enMudanza = new Set<string>([...mudadas, ...mudanzas.map((m) => m.viejo)]);
-  const juntas: Record<string, EstadoDePieza | undefined> = {};
   const sueltas: Record<string, EstadoDePieza> = {};
   for (const [id, valor] of Object.entries(aGuardar)) {
-    if (enMudanza.has(id) || valor === undefined) juntas[id] = valor;
-    else sueltas[id] = valor;
+    if (!enMudanza.has(id) && valor !== undefined) sueltas[id] = valor;
   }
 
-  // **La fecha de publicación, el plazo y el responsable propios se mudan
-  // con la ficha.** Se guardan aparte, por la identidad de la pieza, y
+  // **La fecha de publicación, el plazo, el responsable propios y las marcas
+  // de los recordatorios se mudan con la ficha.** Se guardan aparte, por la identidad de la pieza, y
   // quedaban bajo el nombre viejo: la pieza caía en «sin fecha» y su plazo y su
   // responsable volvían a heredarse de la carpeta, sin que nadie lo decidiera.
   //
@@ -535,12 +669,18 @@ export async function estadosDe(
       mudarPublicacion(viejo, nuevo, { pisar }),
       mudarPlazo(viejo, nuevo, { pisar }),
       mudarResponsable(viejo, nuevo, { pisar }),
+      mudarRecordatorios(viejo, nuevo),
     ])
   );
 
-  // Se escribe solo cuando de verdad cambió algo, y todo junto.
-  await escribir(juntas);
-  const quedaron = await escribirSiSigueComoSeLeyo(todo, sueltas);
+  // Se escribe solo cuando de verdad cambió algo.
+  const quedaron = {
+    ...(await mudarSiSigueComoSeLeyo(
+      todo,
+      mudanzas.map(({ viejo, nuevo }) => ({ viejo, nuevo, ficha: aGuardar[nuevo]! }))
+    )),
+    ...(await escribirSiSigueComoSeLeyo(todo, sueltas)),
+  };
   for (const [id, valor] of Object.entries(quedaron)) {
     if (valor) salida[id] = normalizar(valor);
   }
@@ -561,7 +701,7 @@ const huella = (valor: unknown): string =>
  *
  * Devuelve lo que quedó guardado de cada una: lo nuevo si se escribió, lo que
  * otro dejó si alguien la cambió en el medio. Deja al día el recuerdo del
- * pedido, igual que `escribir`.
+ * pedido.
  */
 async function escribirSiSigueComoSeLeyo(
   leidas: Record<string, EstadoDePieza>,
@@ -577,14 +717,72 @@ async function escribirSiSigueComoSeLeyo(
     })
   );
 
-  const caja = cajaDePiezas();
-  if (caja.pedido) {
-    const leido = await caja.pedido;
-    for (const [id, valor] of Object.entries(quedaron)) {
-      if (valor === undefined) delete leido[id];
-      else leido[id] = valor;
-    }
-  }
+  await alDiaElRecuerdo(quedaron);
+  return quedaron;
+}
+
+/**
+ * Muda cada ficha a su nombre nuevo, **sin pisar lo que alguien decidió en el
+ * medio**.
+ *
+ * Se escribía todo junto y a ciegas —la nueva y el borrado de la vieja en un
+ * solo `guardarVarios`— desde la foto leída al principio del pedido. Dos
+ * cargas a la vez de la misma carpeta lo rompían: la primera mudaba la ficha,
+ * el cliente aprobaba sobre el nombre nuevo, y la segunda —que había leído
+ * antes— volvía a escribir la ficha de antes encima. La aprobación se perdía
+ * sin error y sin rastro.
+ *
+ * Ahora son dos pasos, cada uno con la misma guarda que `escribirSiSigueComoSeLeyo`:
+ *
+ *   1. La nueva se escribe **solo si bajo ese nombre sigue lo que se leyó**. Si
+ *      cambió, ganó una persona: no se toca nada y la vieja queda donde está
+ *      —la próxima carga ve lo de ahora y decide con eso—.
+ *   2. La vieja se borra **solo si sigue como se leyó**. Si alguien la cambió
+ *      en el medio, lo escrito en el paso 1 sale de una foto vieja: se deshace
+ *      (otra vez con guarda) y la vieja, con su decisión adentro, se muda en la
+ *      próxima carga.
+ *
+ * En el peor corte —entre el paso 1 y el 2— la ficha queda en los dos nombres
+ * un rato: la nueva gana porque comparte archivos, y la vieja se vuelve a
+ * ofrecer como huérfana. Nunca queda en ninguno.
+ */
+async function mudarSiSigueComoSeLeyo(
+  leidas: Record<string, EstadoDePieza>,
+  mudanzas: Array<{ viejo: string; nuevo: string; ficha: EstadoDePieza }>
+): Promise<Record<string, EstadoDePieza | undefined>> {
+  const quedaron: Record<string, EstadoDePieza | undefined> = {};
+
+  await Promise.all(
+    mudanzas.map(async ({ viejo, nuevo, ficha }) => {
+      // `como` puede correr más de una vez: vale lo que dijo la última.
+      let escrita = false;
+      const nuevaComoSeLeyo = huella(leidas[nuevo]);
+      const quedoNueva = await almacen.cambiar(nuevo, (actual) => {
+        escrita = huella(actual) === nuevaComoSeLeyo;
+        return escrita ? ficha : actual;
+      });
+      quedaron[nuevo] = quedoNueva;
+      if (!escrita) return;
+
+      let borrada = false;
+      const viejaComoSeLeyo = huella(leidas[viejo]);
+      const quedoVieja = await almacen.cambiar(viejo, (actual) => {
+        borrada = huella(actual) === viejaComoSeLeyo;
+        return borrada ? undefined : actual;
+      });
+      quedaron[viejo] = quedoVieja;
+      if (borrada) return;
+
+      // La vieja cambió en el medio: la nueva se escribió desde una foto que ya
+      // no vale. Vuelve a lo que había, salvo que también la hayan tocado.
+      const loEscrito = huella(ficha);
+      quedaron[nuevo] = await almacen.cambiar(nuevo, (actual) =>
+        huella(actual) === loEscrito ? leidas[nuevo] : actual
+      );
+    })
+  );
+
+  await alDiaElRecuerdo(quedaron);
   return quedaron;
 }
 
@@ -675,29 +873,79 @@ export async function destrabarExtras(
   rondasIncluidas: number,
   quien: string
 ): Promise<number> {
-  const trabadas = Object.entries(await todasLasPiezas()).filter(
-    ([, cruda]) => normalizar(cruda).estado === "extra_pedida"
-  );
+  const trabadas = (await indiceDePiezas()).extraPedidas;
   let destrabadas = 0;
-  for (const [id, cruda] of trabadas) {
-    const { carpetaId } = normalizar(cruda);
-    if (!(await delCliente(carpetaId))) continue;
-    const r = await cambiarPieza<string>(carpetaId, id, (actual) => {
-      const paso = aplicar(
-        {
-          estado: actual.estado,
-          ronda: actual.ronda,
-          rondasIncluidas,
-          rondasExtra: actual.rondasExtra,
-        },
-        { tipo: "vueltas_ampliadas" }
-      );
-      if (!paso.ok) return { abort: paso.motivo };
-      return { commit: anotar({ ...actual, estado: paso.pieza.estado }, "vueltas_ampliadas", quien) };
-    });
-    if ("pieza" in r) destrabadas += 1;
+  for (const { id, pieza } of trabadas) {
+    const actual = normalizar(pieza);
+    // Lo que con estas vueltas no cambiaría ni se pregunta de quién es.
+    if (!yaPuedeSeguir(actual, rondasIncluidas)) continue;
+    if (!(await delCliente(actual.carpetaId))) continue;
+    if (await destrabar(actual.carpetaId, id, rondasIncluidas, quien)) destrabadas += 1;
   }
   return destrabadas;
+}
+
+/** Si con estas vueltas la pieza deja de esperar la revisión adicional. */
+function yaPuedeSeguir(pieza: EstadoDePieza, rondasIncluidas: number) {
+  return aplicar(
+    {
+      estado: pieza.estado,
+      ronda: pieza.ronda,
+      rondasIncluidas,
+      rondasExtra: pieza.rondasExtra,
+    },
+    { tipo: "vueltas_ampliadas" }
+  );
+}
+
+/** Destraba una, con la guarda de `cambiarPieza`. Devuelve cómo quedó, si quedó. */
+async function destrabar(
+  carpetaId: string,
+  id: string,
+  rondasIncluidas: number,
+  quien: string
+): Promise<EstadoDePieza | null> {
+  const r = await cambiarPieza<string>(carpetaId, id, (actual) => {
+    const paso = yaPuedeSeguir(actual, rondasIncluidas);
+    if (!paso.ok) return { abort: paso.motivo };
+    return { commit: anotar({ ...actual, estado: paso.pieza.estado }, "vueltas_ampliadas", quien) };
+  });
+  return "pieza" in r ? r.pieza : null;
+}
+
+/**
+ * Lo mismo que `destrabarExtras`, **sobre las piezas que el portal ya leyó**.
+ *
+ * El portal llamaba a `destrabarExtras` en cada visita, antes de mostrar nada:
+ * recorría las piezas trabadas de **todas** las cuentas y, por cada una,
+ * preguntaba de qué cliente era. Un render que solo lee pagaba una vuelta por
+ * toda la base, y con alguna trabada ajena, escrituras que no le tocaban.
+ *
+ * Acá se miran solo las que la carpeta ya trajo, y se escribe **solo si
+ * `aplicar` dice que con estas vueltas cambia algo**: lo normal —nada para
+ * destrabar— no toca la base. Devuelve los estados con lo destrabado al día.
+ * Las que no se ven en el portal las sigue cubriendo la acción de gestión que
+ * cambia las vueltas, que es cuando de verdad pasa.
+ */
+export async function destrabarLasQueYaPueden(
+  carpetaId: string,
+  estados: Record<string, EstadoDePieza>,
+  rondasIncluidas: number,
+  quien: string
+): Promise<Record<string, EstadoDePieza>> {
+  const aDestrabar = Object.entries(estados).filter(
+    ([, p]) => p.estado === "extra_pedida" && yaPuedeSeguir(p, rondasIncluidas).ok
+  );
+  if (aDestrabar.length === 0) return estados;
+
+  const salida = { ...estados };
+  await Promise.all(
+    aDestrabar.map(async ([id]) => {
+      const quedo = await destrabar(carpetaId, id, rondasIncluidas, quien);
+      if (quedo) salida[id] = quedo;
+    })
+  );
+  return salida;
 }
 
 export async function estadoDe(
@@ -717,10 +965,10 @@ export async function estadoDe(
  * era el del archivo, siguen funcionando porque se cae a la clave.
  */
 async function mudadasDe(carpetaId: string): Promise<string[]> {
-  const todo = await todasLasPiezas();
-  return Object.entries(todo)
-    .filter(([, p]) => p.mudada && p.carpetaId === carpetaId)
-    .map(([id, p]) => p.archivoMudado ?? id);
+  const indice = await indiceDePiezas();
+  return (indice.porCarpeta.get(carpetaId) ?? [])
+    .filter((e) => e.pieza.mudada)
+    .map((e) => e.pieza.archivoMudado ?? e.id);
 }
 
 /**
@@ -740,10 +988,9 @@ export async function aprobadasQueSeFueron(
   presentes: string[]
 ): Promise<number> {
   const quedan = new Set(presentes);
-  const todo = await todasLasPiezas();
-  return Object.entries(todo).filter(
-    ([id, p]) =>
-      p.carpetaId === carpetaId && p.estado === "final" && !p.mudada && !quedan.has(id)
+  const indice = await indiceDePiezas();
+  return (indice.porCarpeta.get(carpetaId) ?? []).filter(
+    ({ id, pieza: p }) => p.estado === "final" && !p.mudada && !quedan.has(id)
   ).length;
 }
 
@@ -783,6 +1030,10 @@ export async function cambiarPieza<E>(
       // No se toca: se devuelve lo que había **tal cual estaba guardado**. Con
       // la versión normalizada se reescribía la fila, y si la pieza no existía
       // se creaba una nueva solo por haber preguntado.
+      //
+      // Si la fila existe pero no se sabe leer, `crudo` llega `undefined`, y
+      // devolverlo no la borra: el almacén no escribe nada cuando `como`
+      // devuelve lo mismo que recibió (ver `cambiar` en el contrato).
       return crudo;
     }
     salida = { pieza: r.commit };
@@ -790,12 +1041,9 @@ export async function cambiarPieza<E>(
     return r.commit;
   });
 
-  // Se le anota encima al recuerdo por-pedido, igual que `escribir`: leer la
-  // carpeta después de esto tiene que ver lo que esto acaba de guardar.
-  const caja = cajaDePiezas();
-  if (caja.pedido && comprometida) {
-    (await caja.pedido)[piezaId] = comprometida;
-  }
+  // Se le anota encima al recuerdo por-pedido: leer la carpeta después de
+  // esto tiene que ver lo que esto acaba de guardar.
+  if (comprometida) await alDiaElRecuerdo({ [piezaId]: comprometida });
 
   // `salida` siempre queda seteada: `almacen.cambiar` llama a `transform` al
   // menos una vez antes de devolver.
@@ -852,8 +1100,8 @@ export function anotar(
  */
 export async function archivosAnotadosDe(carpetaId: string): Promise<Record<string, string[]>> {
   const salida: Record<string, string[]> = {};
-  for (const [id, pieza] of Object.entries(await todasLasPiezas())) {
-    if (id.startsWith(`${carpetaId}::`)) salida[id] = normalizar(pieza).archivos ?? [];
+  for (const { id, pieza } of (await indiceDePiezas()).porPrefijo.get(carpetaId) ?? []) {
+    salida[id] = normalizar(pieza).archivos ?? [];
   }
   return salida;
 }

@@ -7,6 +7,7 @@
 // otro lado.
 
 import { useState } from "react";
+import { linkDelPortal } from "@/lib/direcciones";
 
 export function LinkParaCompartir({
   token,
@@ -20,11 +21,15 @@ export function LinkParaCompartir({
 }) {
   const [copiado, setCopiado] = useState(false);
   const camino = `/t/${token}`;
+  // **Con el dominio del portal si está configurado**, también al tocarlo:
+  // en el sitio de gestión, `/t/…` contesta 404 cuando el portal vive aparte.
+  const enlace = linkDelPortal(camino);
 
   async function copiar() {
     try {
-      // La dirección completa, que es lo que el cliente necesita recibir.
-      await navigator.clipboard.writeText(new URL(camino, location.origin).toString());
+      // La dirección completa, que es lo que el cliente necesita recibir. Con
+      // el portal en otro sitio, con el dominio del portal y no con el de acá.
+      await navigator.clipboard.writeText(linkDelPortal(camino, location.origin));
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
     } catch {
@@ -42,7 +47,7 @@ export function LinkParaCompartir({
         que parezca roto. Abre en otra pestaña para no perder esta pantalla.
       */}
       <a
-        href={camino}
+        href={enlace}
         target="_blank"
         rel="noreferrer noopener"
         className="min-w-0 basis-full truncate font-mono text-menudo text-tinta underline sm:basis-0 sm:flex-1

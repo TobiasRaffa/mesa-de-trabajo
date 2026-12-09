@@ -14,12 +14,13 @@ import {
 } from "@/lib/ajustes";
 import {
   clienteDeMiCarpeta,
-  esCarpetaDeMiCliente,
+  laSeccionLaAbre,
   miCliente,
   todosMisClientes,
   type Cliente,
 } from "@/admin/datos/clientes";
 import { cadenaHasta } from "@/lib/permisos";
+import { misSecciones } from "@/lib/sesion";
 import { sinLeerPorCliente } from "@/lib/conversaciones";
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 import { conLosComentariosDelCliente } from "@/lib/comentariosDelCliente";
@@ -74,16 +75,7 @@ export async function carpetaParaFechar(
   clienteId: string,
   carpetaId: string
 ): Promise<CarpetaParaFechar> {
-  const cliente = await miCliente(clienteId);
-  if (!cliente) throw new Error("No encontré ese cliente.");
-  // La carpeta tiene que ser **de este** cliente. Los dos identificadores
-  // vienen por la dirección, y la dirección se escribe a mano.
-  //
-  // Es lo mismo que pregunta `esCarpetaDeMiCliente`, sin volver a buscar al
-  // cliente: ya se sabe que es suyo, la línea de arriba lo acaba de decir.
-  if (!carpetaId || (await cadenaHasta(carpetaId, clienteId)).length === 0) {
-    throw new Error("Esa carpeta no es de este cliente.");
-  }
+  const cliente = await deEsteClienteYDeTuSeccion(clienteId, carpetaId);
 
   const [datos, ajustes, { agrupadas }] = await Promise.all([
     datosDeCarpeta(carpetaId),
@@ -158,10 +150,41 @@ export async function historiaConComentariosDeCarpeta(
 ): Promise<PiezaConHistoria[]> {
   // La carpeta tiene que ser de este cliente: esto también se pide desde la
   // ventana del tablero y desde una parte de la pantalla que se dibuja sola.
-  if (!(await esCarpetaDeMiCliente(clienteId, carpetaId))) {
-    throw new Error("Esa carpeta no es de este cliente.");
+  const cliente = await deEsteClienteYDeTuSeccion(clienteId, carpetaId);
+  return historiaYaComprobada(carpetaId, cliente);
+}
+
+/**
+ * El cliente, si la carpeta cuelga de él, el cliente es suyo **y** la carpeta
+ * es de una sección suya. Si no, lanza con el motivo.
+ *
+ * **Las dos primeras salen a la vez.** Que el cliente sea suyo y que la
+ * carpeta cuelgue de él son preguntas independientes —una lee la ficha, la
+ * otra sube por Drive— y se hacían en fila. Ninguna lee nada que haya que
+ * proteger: son el control mismo, y lo que se lee después espera a las dos.
+ *
+ * **La sección, con el cliente ya sabido.** Que la carpeta sea de un cliente
+ * suyo no alcanza: con la dirección escrita a mano, quien no entra a
+ * «Facturas» abría la de un cliente suyo —los nombres de las facturas, sus
+ * fechas y sus enlaces—. Se preguntaba con `puedoAbrirLaCarpeta`, que vuelve
+ * a buscar de quién es la carpeta entre todos los clientes; acá ya se sabe.
+ */
+async function deEsteClienteYDeTuSeccion(clienteId: string, carpetaId: string): Promise<Cliente> {
+  const [cliente, camino, secciones] = await Promise.all([
+    miCliente(clienteId),
+    carpetaId ? cadenaHasta(carpetaId, clienteId) : Promise.resolve([]),
+    misSecciones(),
+  ]);
+  if (!cliente) throw new Error("No encontré ese cliente.");
+  // Los dos identificadores vienen por la dirección, y la dirección se
+  // escribe a mano.
+  if (camino.length === 0) throw new Error("Esa carpeta no es de este cliente.");
+  // Un cliente apagado no abre nada: es lo que contestaba la pregunta de
+  // antes, que buscaba al cliente entre los habilitados.
+  if (!cliente.habilitado || !(await laSeccionLaAbre(carpetaId, cliente, secciones))) {
+    throw new Error("Esa carpeta no es de tu sección.");
   }
-  return historiaYaComprobada(carpetaId);
+  return cliente;
 }
 
 /**
@@ -174,17 +197,27 @@ export async function historiaConComentariosDeCarpeta(
  * cliente sale de la carpeta misma, así que la tercera ya estaba contestada.
  */
 export async function historiaDeMiCarpeta(
-  carpetaId: string
+  carpetaId: string,
+  /**
+   * El cliente, si quien llama ya lo averiguó comprobando el permiso (ver
+   * `clienteSiPuedoAbrir`): así no se vuelve a buscar.
+   */
+  yaSabido?: Cliente
 ): Promise<PiezaConHistoria[] | null> {
-  if (!(await clienteDeMiCarpeta(carpetaId))) return null;
-  return historiaYaComprobada(carpetaId);
+  const cliente = yaSabido ?? (await clienteDeMiCarpeta(carpetaId));
+  if (!cliente) return null;
+  return historiaYaComprobada(carpetaId, cliente);
 }
 
-/** El cuerpo de las dos de arriba. Cada una comprueba antes, a su manera. */
-async function historiaYaComprobada(carpetaId: string): Promise<PiezaConHistoria[]> {
-  // De qué cliente es, para saber cuántas vueltas se acordaron con él. Si no
-  // se puede saber, corren las de siempre: es lo mismo que pasaba antes.
-  const deQuien = await clienteDeMiCarpeta(carpetaId).catch(() => null);
+/**
+ * El cuerpo de las dos de arriba. Cada una comprueba antes, a su manera, y
+ * pasa el cliente que encontró: de ahí salen las vueltas que se acordaron con
+ * él. Se volvía a buscar acá, una tercera vez.
+ */
+async function historiaYaComprobada(
+  carpetaId: string,
+  deQuien: Cliente
+): Promise<PiezaConHistoria[]> {
   const { agrupadas } = await trabajosDeLaCarpeta(carpetaId);
   const conArchivos = conSusArchivos(carpetaId, agrupadas);
   const identidades = conArchivos.map((p) => p.id);
@@ -199,7 +232,7 @@ async function historiaYaComprobada(carpetaId: string): Promise<PiezaConHistoria
     })),
     guardados,
     undefined,
-    vueltasQueCorren(deQuien?.vueltasIncluidas)
+    vueltasQueCorren(deQuien.vueltasIncluidas)
   );
 
   return agrupadas.map((pieza, i) => ({
@@ -269,10 +302,15 @@ async function enGestion(
   sinLeer: Record<string, number>
 ): Promise<ClienteEnGestion[]> {
   const ids = clientes.map((c) => c.id);
-  const [propios, quienes, visitas] = await Promise.all([
-    plazosDe(ids),
-    responsablesDe(ids),
-    ultimasVisitas(ids),
+  const habilitados = clientes.filter((c) => c.habilitado);
+  // **Lo de la base y lo de Drive, a la vez.** Los plazos, los responsables y
+  // las visitas se esperaban antes de salir a listar las carpetas de cada
+  // cliente, que es lo lento: dos esperas en fila que no dependen una de la
+  // otra. Los clientes ya llegan recortados a los suyos, así que no se adelanta
+  // nada que no le toque ver.
+  const [[propios, quienes, visitas], leidas] = await Promise.all([
+    Promise.all([plazosDe(ids), responsablesDe(ids), ultimasVisitas(ids)]),
+    Promise.allSettled(habilitados.map((c) => subcarpetasDe(c.id))),
   ]);
 
   // **Las carpetas de trabajo de todos, antes del `map`.** Los ajustes se
@@ -287,8 +325,6 @@ async function enGestion(
   // «no pude leer Drive» para los otros siete, que estaban bien. `lib/` ya
   // había tomado la decisión contraria y la dejó escrita; acá faltaba.
   const deTrabajoPorCliente = new Map<string, string[]>();
-  const habilitados = clientes.filter((c) => c.habilitado);
-  const leidas = await Promise.allSettled(habilitados.map((c) => subcarpetasDe(c.id)));
   habilitados.forEach((cliente, i) => {
     const r = leidas[i];
     // Sin carpetas: el cliente aparece igual, con lo que se sabe de él, en vez

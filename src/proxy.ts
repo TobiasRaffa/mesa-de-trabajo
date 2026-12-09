@@ -29,6 +29,10 @@
 // En Next 16 esto se llama `proxy` y ya no `middleware`, y corre en Node por
 // omisión, que es lo que permite firmar con `node:crypto` y leer quién es quién
 // acá adentro.
+//
+// **Además le pone a cada pantalla su política de seguridad**, con un nonce
+// nuevo por pedido: ver `politicaDeSeguridad`. Por eso pasan por acá todas las
+// páginas —el portal también—, y no solo lo que cuelga de `/gestion`.
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -36,9 +40,33 @@ import { GALLETA_DE_GESTION } from "@/lib/contrasena";
 import { dondeEmpieza, seccionDeLaRuta } from "@/dominio/roles";
 import { quienLleva } from "@/lib/sesion";
 import { RESTABLECER } from "@/lib/restablecer";
+import { hostDelPortal } from "@/lib/direcciones";
 
 /** Dónde se entra. Queda afuera de la puerta, o no se podría entrar. */
 export const ENTRADA = "/gestion/entrar";
+
+/**
+ * Si el portal vive en otro dominio y este pedido no llegó por ese.
+ *
+ * **Con `NEXT_PUBLIC_PORTAL_URL` puesta, los links de cliente se abren solo
+ * en el portal.** Sin esto, un link armado con el dominio de gestión —uno
+ * viejo, o uno copiado de la barra de direcciones— abría el portal en el
+ * sitio de la agencia, y el cliente terminaba guardando un link que no es el
+ * suyo. Contestar 404 corta eso del todo, y lo muestra la primera vez.
+ *
+ * Sin la variable no hace nada: en la PC de la casa hay un solo sitio y se
+ * entra por `localhost` o por `192.168.x.x`, las dos válidas.
+ */
+function portalEnOtroDominio(request: NextRequest): boolean {
+  const delPortal = hostDelPortal();
+  if (!delPortal) return false;
+  const llego = [request.headers.get("x-forwarded-host"), request.headers.get("host")]
+    .map((h) => h?.split(",")[0]?.trim().toLowerCase())
+    .filter(Boolean);
+  return !llego.includes(delPortal);
+}
+
+const esDelPortal = (ruta: string) => ruta === "/t" || ruta.startsWith("/t/");
 
 /**
  * El sitio del portal se despliega aparte, con `SOLO_PORTAL=1`. Ahí la agencia
@@ -78,6 +106,67 @@ function deOtroSitio(request: NextRequest): boolean {
   }
 }
 
+/**
+ * La política de seguridad de una pantalla, con el nonce de este pedido.
+ *
+ * **Faltaba `script-src`, que es la parte que frena un XSS.** Las otras
+ * directivas cierran puertas grandes —que nos metan en un marco, que
+ * reescriban la base de las direcciones, que manden un formulario a otro
+ * sitio—, pero un script inyectado en el portal corría igual, y en el portal
+ * un script puede aprobar trabajo en nombre del cliente.
+ *
+ * Con el nonce solo corre lo que Next firmó en este pedido: sus propios
+ * scripts —les pone el nonce solo, lo lee de la cabecera del pedido— y lo que
+ * esos carguen después (`'strict-dynamic'`), que es como entra Sentry. `'self'`
+ * queda para navegadores que no entienden `'strict-dynamic'`.
+ *
+ * En desarrollo hace falta `'unsafe-eval'`: React lo usa para reconstruir en
+ * el navegador las pilas de los errores del servidor. En producción no.
+ *
+ * **Sin `default-src` ni `style-src`, a propósito.** Los estilos en línea
+ * (`style={…}`) no llevan nonce y se romperían; las fuentes, las imágenes y lo
+ * que Sentry manda por la red no cambian de riesgo con esto. Lo que se agrega
+ * es lo que frena código ajeno, y nada que pueda dejar una pantalla en blanco.
+ *
+ * Las directivas fijas son las mismas que `next.config.ts` le pone a lo que
+ * no pasa por acá (`/api`, `/_next`): hay una prueba que lo verifica.
+ */
+export function politicaDeSeguridad(nonce: string): string {
+  const enDesarrollo = process.env.NODE_ENV === "development";
+  return [
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${enDesarrollo ? " 'unsafe-eval'" : ""}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "img-src 'self' data:",
+  ].join("; ");
+}
+
+/**
+ * Sigue de largo, con la política y su nonce puestos.
+ *
+ * El nonce va **en el pedido** —Next lo saca de ahí para firmar sus scripts al
+ * dibujar— y **en la respuesta**, que es la que lee el navegador. Uno nuevo
+ * por pedido: un nonce que se repite se puede copiar.
+ */
+function seguir(request: NextRequest): NextResponse {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const politica = politicaDeSeguridad(nonce);
+
+  const delPedido = new Headers(request.headers);
+  delPedido.set("x-nonce", nonce);
+  delPedido.set("Content-Security-Policy", politica);
+
+  const respuesta = NextResponse.next({ request: { headers: delPedido } });
+  respuesta.headers.set("Content-Security-Policy", politica);
+  return respuesta;
+}
+
+/** Lo de la agencia: pide sesión, y en el sitio del portal no existe. */
+const esDeLaAgencia = (ruta: string) =>
+  ruta.startsWith("/gestion") || ruta.startsWith("/diagnostico");
+
 export async function proxy(request: NextRequest) {
   const ruta = request.nextUrl.pathname;
   if (ruta.startsWith("/api/")) {
@@ -87,11 +176,16 @@ export async function proxy(request: NextRequest) {
     if (deOtroSitio(request)) return new NextResponse(null, { status: 403 });
     return NextResponse.next();
   }
-  if (esSoloPortal() && (ruta.startsWith("/gestion") || ruta.startsWith("/diagnostico"))) {
+  if (esSoloPortal() && esDeLaAgencia(ruta)) {
     return new NextResponse(null, { status: 404 });
   }
+  if (esDelPortal(ruta) && portalEnOtroDominio(request)) {
+    return new NextResponse(null, { status: 404 });
+  }
+  // El portal y el resto de las pantallas no piden sesión: solo la política.
+  if (!esDeLaAgencia(ruta)) return seguir(request);
   // La página de restablecer se abre sin sesión, igual que la entrada.
-  if (ruta === ENTRADA || ruta === RESTABLECER) return NextResponse.next();
+  if (ruta === ENTRADA || ruta === RESTABLECER) return seguir(request);
 
   const sesion = await quienLleva(request.cookies.get(GALLETA_DE_GESTION)?.value);
   if (!sesion) return aLaPuerta(request);
@@ -100,7 +194,7 @@ export async function proxy(request: NextRequest) {
   // nadie»: una pantalla nueva sin clasificar queda cerrada en vez de abierta,
   // y hay un guardián que avisa en las pruebas antes de que moleste a alguien.
   const seccion = seccionDeLaRuta(ruta);
-  if (seccion && sesion.secciones.includes(seccion)) return NextResponse.next();
+  if (seccion && sesion.secciones.includes(seccion)) return seguir(request);
 
   // **Un pedido que no es de ir a una pantalla se contesta que no, y punto.**
   // Mandarlo a otro lado sería reenviarle el formulario a una pantalla que no
@@ -137,7 +231,33 @@ function aLaPuerta(request: NextRequest) {
 }
 
 export const config = {
-  // `/gestion` suelto va aparte de `/gestion/:path*` para no depender de si el
-  // patrón acepta cero segmentos.
-  matcher: ["/gestion", "/gestion/:path*", "/diagnostico", "/api/:path*"],
+  matcher: [
+    // `/gestion` suelto va aparte de `/gestion/:path*` para no depender de si
+    // el patrón acepta cero segmentos.
+    //
+    // **Lo de la agencia va siempre, también cuando es una precarga.** El
+    // patrón de abajo saltea las precargas de `next/link`, como recomienda la
+    // guía; si la puerta dependiera solo de él, una precarga de
+    // `/gestion/admin` traería los datos de la pantalla sin pasar por la
+    // sesión.
+    "/gestion",
+    "/gestion/:path*",
+    "/diagnostico",
+    "/diagnostico/:path*",
+    "/api/:path*",
+    // **El portal, también en las precargas**, por lo mismo: con el portal en
+    // otro dominio, `/t/…` contesta 404 en este, y una precarga no puede
+    // traerse la pantalla igual.
+    "/t/:path*",
+    // Todas las pantallas —el portal (`/t/…`) incluido—, para ponerles la
+    // política con su nonce. Afuera lo que no es una pantalla: los archivos
+    // de Next, que no se dibujan, y las precargas, que no son un documento.
+    {
+      source: "/((?!api/|_next/static|_next/image|favicon.ico).*)",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "purpose", value: "prefetch" },
+      ],
+    },
+  ],
 };

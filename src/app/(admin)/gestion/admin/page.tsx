@@ -26,6 +26,18 @@ import { enCastellano } from "@/dominio/texto";
 export const dynamic = "force-dynamic";
 
 export default async function Admin() {
+  // **Quiénes dicen que no pueden entrar.** No hay correo de recuperación: el
+  // pedido aparece acá y se contesta reiniciándole la contraseña, para que
+  // elija una nueva. Es la única forma que hay, así que tiene que verse antes
+  // de abrir nada.
+  //
+  // Sale ya, junto con lo primero: no depende de nada. Eran cuatro esperas en
+  // fila —clientes y equipo, claves, pedidos, a quién se administra— y solo
+  // la última necesita de verdad a las anteriores.
+  const pedidos = quienesNoPuedenEntrar();
+  // Si lo primero falla se dibuja el error y esta no se espera.
+  pedidos.catch(() => undefined);
+
   let clientes;
   let gente;
   try {
@@ -34,28 +46,26 @@ export default async function Admin() {
     return <ErrorDeDrive error={error} titulo="Admin" />;
   }
 
-  // Quiénes ya eligieron su contraseña. Sin ella una persona existe en la
-  // lista —se le asigna trabajo, le llegan los avisos— pero nunca entró, y eso
-  // hay que poder verlo acá mismo.
-  const conClave = new Set(
-    (await Promise.all(gente.map(async (p) => ((await tieneClave(p.id)) ? p.id : null))))
-      .filter((id): id is string => id !== null)
-  );
+  const equipo = gente;
+  const cuales = async (pregunta: (p: (typeof equipo)[number]) => Promise<boolean>) =>
+    new Set(
+      (await Promise.all(equipo.map(async (p) => ((await pregunta(p)) ? p.id : null)))).filter(
+        (id): id is string => id !== null
+      )
+    );
 
-  // **Quiénes dicen que no pueden entrar.** No hay correo de recuperación: el
-  // pedido aparece acá y se contesta reiniciándole la contraseña, para que
-  // elija una nueva. Es la única forma que hay, así que tiene que verse antes
-  // de abrir nada.
-  const esperando = await quienesNoPuedenEntrar();
-
-  // **A quiénes puede administrar quien mira.** Un código de alta es la cuenta
-  // entera de esa persona hasta que elija contraseña: mostrárselo a alguien
-  // que llega a menos clientes que ella es dejarlo entrar con su nombre. Las
-  // acciones lo rechazan igual; acá no se lee ni se dibuja.
-  const administrables = new Set(
-    (await Promise.all(gente.map(async (p) => ((await puedoAdministrarA(p)) ? p.id : null))))
-      .filter((id): id is string => id !== null)
-  );
+  const [conClave, esperando, administrables] = await Promise.all([
+    // Quiénes ya eligieron su contraseña. Sin ella una persona existe en la
+    // lista —se le asigna trabajo, le llegan los avisos— pero nunca entró, y
+    // eso hay que poder verlo acá mismo.
+    cuales((p) => tieneClave(p.id)),
+    pedidos,
+    // **A quiénes puede administrar quien mira.** Un código de alta es la
+    // cuenta entera de esa persona hasta que elija contraseña: mostrárselo a
+    // alguien que llega a menos clientes que ella es dejarlo entrar con su
+    // nombre. Las acciones lo rechazan igual; acá no se lee ni se dibuja.
+    cuales((p) => puedoAdministrarA(p)),
+  ]);
 
   // **Quién tiene un código pendiente, y no cuál es.** El código se dibujaba
   // acá en claro, con un botón de copiar: eso lo ponía en el HTML de esta

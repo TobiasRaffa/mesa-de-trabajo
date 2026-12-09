@@ -13,6 +13,7 @@
 // saber **qué** dice un comentario está la ficha de la pieza, que es su lugar.
 
 import { dondeSeGuarda } from "@/lib/almacen";
+import { sondearEsquema } from "@/lib/almacen/sonda";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
 import { variablesFaltantes } from "@/lib/entorno";
 import { misClientes } from "@/admin/datos/clientes";
@@ -51,6 +52,11 @@ async function primerArchivo(
 
 export default async function Diagnostico() {
   const faltantes = variablesFaltantes();
+
+  // **¿La base tiene lo que el código usa?** Que estén las variables no lo
+  // dice: una base sin la 002 o la 003 abre bien y falla al guardar. Se
+  // pregunta en paralelo con Drive, con tope de tiempo propio (ver `sonda.ts`).
+  const esquema = sondearEsquema();
 
   let archivos: ArchivoDrive[] | null = null;
   let error: string | null = null;
@@ -107,6 +113,7 @@ export default async function Diagnostico() {
   }
 
   const anduvo = faltantes.length === 0 && !error;
+  const chequeos = await esquema;
 
   return (
     <main className={PANTALLA}>
@@ -137,6 +144,28 @@ export default async function Diagnostico() {
           </p>
         )}
       </div>
+
+      {/*
+        La base por dentro: la tabla con su versión y la función que guarda
+        varios a la vez. Solo si hay Supabase configurado; con archivos no hay
+        esquema que mirar. Mismo trato que los otros chequeos: verde si está,
+        rojo con qué pegar si falta.
+      */}
+      {chequeos?.map((c) => (
+        <div
+          key={c.que}
+          className={`mt-4 border-l-2 p-5 ${
+            c.ok ? "border-lima bg-listo-tenue" : "border-alerta bg-alerta-tenue"
+          }`}
+        >
+          <p className={`font-semibold ${c.ok ? "text-tinta" : "text-alerta"}`}>
+            {c.que}: {c.ok ? "bien" : "no anda"}.
+          </p>
+          <p className={`mt-1 text-menudo ${c.ok ? "text-tinta-suave" : "text-alerta"}`}>
+            {c.detalle}
+          </p>
+        </div>
+      ))}
 
       {faltantes.length > 0 && (
         <div className="mt-8 border-l-2 border-espera-borde bg-espera-tenue p-5">

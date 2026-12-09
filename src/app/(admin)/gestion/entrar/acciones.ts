@@ -27,8 +27,10 @@
 // directo en la base (un SQL, sin pasar por ninguna pantalla), con su correo y
 // un código de alta. Desde ahí, todo el mundo entra con correo y contraseña.
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { pedidoPorHttps } from "@/lib/direcciones";
+import { enNetlify } from "@/lib/entorno";
 import {
   DURACION_DE_SESION,
   GALLETA_DE_GESTION,
@@ -189,7 +191,12 @@ async function abrir(personaId: string): Promise<void> {
     sameSite: "lax",
     path: "/",
     maxAge: DURACION_DE_SESION,
-    secure: process.env.NODE_ENV === "production",
+    // **Según cómo llegó el pedido, no según si es producción.** En modo
+    // producción en la PC, el teléfono entra por `http://192.168.x.x`: con
+    // `secure` el navegador tiraba la galleta y la contraseña correcta volvía
+    // a la puerta sin decir nada. En Netlify siempre es https, y sale con
+    // `secure` como siempre.
+    secure: enNetlify() || pedidoPorHttps(await headers()),
   });
 }
 

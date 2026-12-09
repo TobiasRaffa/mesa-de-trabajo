@@ -25,6 +25,12 @@ export const dynamic = "force-dynamic";
 export default async function Entrega({ params }: PageProps<"/t/[token]">) {
   const { token } = await params;
 
+  // **Si la base o Drive no contestan, `puertaDe` lanza y no devuelve `null`.**
+  // No se ataja acá a propósito: sube hasta `error.tsx` del portal, que dice
+  // «No pudimos abrir la carpeta» con un botón para volver a probar, y Next lo
+  // manda al registro y al panel de errores (`onRequestError`). Antes un corte
+  // de Supabase caía en «Este link no está disponible», que es mentira y no
+  // dejaba rastro.
   const puerta = await puertaDe(token);
 
   // No se distingue «este link no existe» de «este cliente está apagado»:
@@ -48,7 +54,9 @@ export default async function Entrega({ params }: PageProps<"/t/[token]">) {
 
   const galletas = await cookies();
   const galleta = galletas.get(await nombreDeGalleta(token))?.value;
-  if (!(await galletaValida(token, galleta, puerta.cliente.tagDesde))) {
+  // Con el cliente al que hoy lleva el link: una galleta ganada con la clave
+  // de otro cliente —la carpeta se mudó de uno a otro— no abre esta puerta.
+  if (!(await galletaValida(token, galleta, puerta.cliente))) {
     return <Puerta token={token} />;
   }
 

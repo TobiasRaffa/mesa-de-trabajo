@@ -32,12 +32,13 @@
 // una ventana que se abre de a una sería pagar por adelantado algo que casi
 // nunca se mira.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   habilitarExtraDePieza,
   pasarAFinales,
+  rechazarExtraDePieza,
   unirConLaOtra,
 } from "@/app/(admin)/gestion/acciones";
 import { leerCarpeta, leerHistoria } from "@/admin/leerDeGestion";
@@ -47,6 +48,7 @@ import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import { Entregar } from "@/admin/Entregar";
 import { RarezasDeNombres } from "@/admin/RarezasDeNombres";
 import { VueltaSinAsignar } from "@/admin/VueltaSinAsignar";
+import { Preguntar } from "@/admin/Preguntar";
 import { Estado } from "@/ui/Estado";
 import { Pastilla } from "@/ui/Pastilla";
 import { Miniatura } from "@/ui/Miniatura";
@@ -128,7 +130,8 @@ export function ResumenDeTrabajo({
   carpeta: c,
   equipo,
   soloPieza,
-  onCerrar,
+  onCerrar: cerrarDeAfuera,
+  alCambiar,
 }: {
   carpeta: TrabajoParaMirar;
   equipo: DelEquipo[];
@@ -142,7 +145,24 @@ export function ResumenDeTrabajo({
    */
   soloPieza?: string;
   onCerrar: () => void;
+  /**
+   * Algo de acá adentro cambió la carpeta: se avisa al cerrar.
+   *
+   * **La pantalla de atrás no se enteraba.** Desde el árbol de clientes se
+   * entregaba, se pasaba a finales o se escondía una pieza en esta ventana, y
+   * al cerrarla el renglón seguía diciendo «1 sin entregar»: es una foto que
+   * el árbol sacó antes de abrirla. Se avisa una vez, al cerrar, y no en cada
+   * cambio: volver a leer la carpeta de atrás mientras se sigue trabajando acá
+   * es pagar lecturas que nadie mira.
+   */
+  alCambiar?: () => void;
 }) {
+  const huboCambios = useRef(false);
+  const onCerrar = () => {
+    if (huboCambios.current) alCambiar?.();
+    huboCambios.current = false;
+    cerrarDeAfuera();
+  };
   const marco = useTrampaDeFoco<HTMLDivElement>(onCerrar);
   const [piezas, setPiezas] = useState<NodoArchivo[] | null>(null);
   /** Las vueltas que nadie asignó: no se pueden entregar hasta que alguien diga de qué son. */
@@ -153,7 +173,10 @@ export function ResumenDeTrabajo({
   // entrega, una revisión extra— para que no siga mostrando lo de hace un
   // minuto.
   const [vuelta, setVuelta] = useState(0);
-  const recargar = () => setVuelta((n) => n + 1);
+  const recargar = () => {
+    huboCambios.current = true;
+    setVuelta((n) => n + 1);
+  };
 
   // Lo que pasó en cada pieza: los cambios que pidió el cliente, lo que
   // escribieron encima del archivo en Drive, y cuándo. Se pide aparte porque
@@ -212,6 +235,10 @@ export function ResumenDeTrabajo({
       .then((r) => {
         if (!vivo) return;
         if (r.ok) {
+          // **Una recarga que sale bien borra el error de la anterior.** Si
+          // no, el cartel de «no pude leer» quedaba arriba de una carpeta que
+          // ya se había leído bien.
+          setError(null);
           setPiezas(r.contenido.archivos);
           setPendientes(r.contenido.pendientes);
         } else setError(r.motivo);
@@ -304,8 +331,10 @@ export function ResumenDeTrabajo({
   });
 
   // Lo que el pie de la ventana pregunta más de una vez sobre la pieza abierta.
+  // Lo que el cliente no ve no se le entrega (ver `esEntregable`).
   const paraEntregar =
     pieza !== undefined &&
+    pieza.entregable &&
     hayAlgoParaEntregar(
       pieza.estado,
       pieza.versiones[pieza.versiones.length - 1]?.numero ?? 1,
@@ -582,7 +611,7 @@ export function ResumenDeTrabajo({
                   // En el teléfono se parte en dos renglones antes que
                   // mandar los botones de al lado a un renglón propio.
                   <span className="min-w-0 flex-1 basis-24 text-right text-menudo leading-tight text-apagado sm:flex-none sm:basis-auto">
-                    Falta una vuelta nueva
+                    {pieza.entregable ? "Falta una vuelta nueva" : "El cliente no la ve"}
                   </span>
                 )}
 
@@ -949,6 +978,26 @@ function RevisionExtra({
 }) {
   const [yendo, setYendo] = useState(false);
   const [dicho, setDicho] = useState<string | null>(null);
+  /** Se tocó «No habilitar» y falta confirmar. */
+  const [porRechazar, setPorRechazar] = useState(false);
+
+  // **Con `try`/`finally`, y no es ceremonia.** Sin él, una acción que
+  // rechaza —la red se cayó, el servidor contestó mal— dejaba `yendo` en
+  // verdadero para siempre: el botón quedaba apagado mostrando «…» hasta
+  // recargar la página, y sin decir qué pasó.
+  async function hacer(que: () => ReturnType<typeof habilitarExtraDePieza>) {
+    setYendo(true);
+    try {
+      const r = await que();
+      setDicho(r.motivo);
+      if (r.ok) onHecho();
+    } catch {
+      setDicho("No se pudo. Probá de nuevo.");
+    } finally {
+      setYendo(false);
+      setPorRechazar(false);
+    }
+  }
 
   return (
     <>
@@ -957,25 +1006,25 @@ function RevisionExtra({
           {dicho}
         </span>
       )}
+      {/* La otra respuesta posible, y pregunta antes: le devuelve la pieza al
+          cliente sin la vuelta que pidió. */}
+      {porRechazar ? (
+        <Preguntar
+          pregunta="¿No habilitarla?"
+          si="Sí, no habilitar"
+          yendo={yendo}
+          onSi={() => hacer(() => rechazarExtraDePieza(carpetaId, piezaId))}
+          onNo={() => setPorRechazar(false)}
+        />
+      ) : (
+        <Boton variante="contorno" disabled={yendo} onClick={() => setPorRechazar(true)}>
+          No habilitar
+        </Boton>
+      )}
       <Boton
         variante="contorno"
         disabled={yendo}
-        onClick={async () => {
-          setYendo(true);
-          // **Con `try`/`finally`, y no es ceremonia.** Sin él, una acción que
-          // rechaza —la red se cayó, el servidor contestó mal— dejaba `yendo`
-          // en verdadero para siempre: el botón quedaba apagado mostrando «…»
-          // hasta recargar la página, y sin decir qué pasó.
-          try {
-            const r = await habilitarExtraDePieza(carpetaId, piezaId);
-            setDicho(r.motivo);
-            if (r.ok) onHecho();
-          } catch {
-            setDicho("No se pudo. Probá de nuevo.");
-          } finally {
-            setYendo(false);
-          }
-        }}
+        onClick={() => hacer(() => habilitarExtraDePieza(carpetaId, piezaId))}
       >
         {yendo ? "…" : "Otorgar revisión extra"}
       </Boton>

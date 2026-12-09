@@ -73,9 +73,13 @@ type Props = {
   onIr: (paso: -1 | 1) => void;
   onCerrar: () => void;
   onEvento: (evento: Evento) => void;
-  /** Devuelven la promesa del guardado, para poder esperarla antes de enviar. */
-  onAgregarCambio: (texto: string) => void | Promise<unknown>;
-  onEditarCambio: (id: string, texto: string) => void | Promise<unknown>;
+  /**
+   * Contestan si quedó guardado. Lo escrito se borra del campo **solo si
+   * salió**: se vaciaba antes de esperar, y un guardado rechazado se llevaba
+   * el texto sin dejar rastro.
+   */
+  onAgregarCambio: (texto: string) => Promise<boolean>;
+  onEditarCambio: (id: string, texto: string) => Promise<boolean>;
   onBorrarCambio: (id: string) => void;
   onEnviarEsta: () => void;
   /**
@@ -88,6 +92,11 @@ type Props = {
    * silencio, que es lo correcto— y seguía sin pasar nada visible.
    */
   enCamino?: boolean;
+  /**
+   * Qué se está haciendo con **esta** pieza, si algo: el botón de eso dice que
+   * está trabajando. `enCamino` apaga todo; esto elige qué botón habla.
+   */
+  haciendo?: string | null;
   onAmpliar: (laminas: Lamina[]) => void;
   /** Lo que contestó el servidor cuando dijo que no. Se muestra acá adentro. */
   rechazo?: string | null;
@@ -116,6 +125,7 @@ export function RevisarPieza({
   onBorrarCambio,
   onEnviarEsta,
   enCamino = false,
+  haciendo = null,
   onAmpliar,
   rechazo,
   firma = null,
@@ -174,13 +184,29 @@ export function RevisarPieza({
     }
   }
 
-  async function guardarLoEscrito() {
+  /**
+   * Guarda lo que está en el campo. Contesta si se puede seguir: `true` si no
+   * había nada o si quedó guardado.
+   *
+   * **El campo se vacía después de guardar, no antes.** Se vaciaba primero y
+   * se guardaba después, así que un guardado rechazado —sin conexión, la pieza
+   * que cambió mientras tanto— se llevaba lo escrito: el cliente creía haber
+   * pedido algo que no existía en ningún lado.
+   */
+  async function guardarLoEscrito(): Promise<boolean> {
     const texto = borrador.trim();
     const cual = escribiendo;
-    setEscribiendo(null);
-    setBorrador("");
-    if (!texto || !cual) return;
-    await (cual === "nuevo" ? onAgregarCambio(texto) : onEditarCambio(cual, texto));
+    if (!texto || !cual) {
+      setEscribiendo(null);
+      setBorrador("");
+      return true;
+    }
+    const salio = await (cual === "nuevo" ? onAgregarCambio(texto) : onEditarCambio(cual, texto));
+    if (salio) {
+      setEscribiendo(null);
+      setBorrador("");
+    }
+    return salio;
   }
 
   /**
@@ -189,29 +215,69 @@ export function RevisarPieza({
    * medio escribir lo tiraba sin avisar: el cliente creía haber pedido algo
    * que nunca llegó. Se guarda como un pedido más —sin mandarlo—, y se puede
    * borrar como cualquier otro. Descartar sigue siendo «Cancelar».
+   *
+   * **Y si no se pudo guardar, no se va.** La ventana se cerraba igual y lo
+   * escrito se perdía con ella; ahora queda abierta, con el texto en el campo
+   * y el motivo abajo.
    */
-  const cerrar = () => {
-    void guardarLoEscrito();
-    onCerrar();
+  const cerrar = async () => {
+    if (await guardarLoEscrito()) onCerrar();
   };
-  const ir = (paso: -1 | 1) => {
-    void guardarLoEscrito();
-    onIr(paso);
+  const ir = async (paso: -1 | 1) => {
+    if (await guardarLoEscrito()) onIr(paso);
   };
   async function enviarConLoEscrito() {
     // Se espera el guardado: enviar antes de que llegue mandaría la revisión
-    // sin el último pedido, que es justo lo que se estaba escribiendo.
-    await guardarLoEscrito();
+    // sin el último pedido, que es justo lo que se estaba escribiendo. **Y si
+    // no salió, no se abre la confirmación**: mandaría la revisión sin él.
+    if (!(await guardarLoEscrito())) return;
     onEnviarEsta();
   }
 
-  const marco = useTrampaDeFoco<HTMLDivElement>(cerrar);
+  const marco = useTrampaDeFoco<HTMLDivElement>(() => void cerrar());
+
+  // Aprobar con la firma ya sabida es un toque; la primera vez pregunta.
+  // Va en dos lugares —sobre una pieza en revisión, y sobre una que espera una
+  // revisión adicional—, por eso está armado una vez acá.
+  const aprobar = (
+    <span className="flex flex-col items-center gap-0.5">
+      <Boton
+        variante="aprobar"
+        disabled={enCamino}
+        onClick={() =>
+          firma === null
+            ? onEvento({ tipo: "aprobar", por: "cliente" })
+            : onEvento({ tipo: "aprobar", por: firma })
+        }
+      >
+        <IconoAprobar />
+        {haciendo === "aprobar" ? "Aprobando…" : "Aprobar"}
+      </Boton>
+      {firma !== null && (
+        <span className="text-micro text-apagado">
+          aprobás como {firma || "Cliente"}
+          {onCambiarFirma && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                onClick={onCambiarFirma}
+                className="font-semibold underline underline-offset-2 hover:text-tinta"
+              >
+                cambiar
+              </button>
+            </>
+          )}
+        </span>
+      )}
+    </span>
+  );
 
   return (
     // Tocar el fondo cierra, como en toda ventana de la aplicación. `<Fondo>`
     // se ocupa de que solo cierre el fondo mismo y no un toque adentro.
     <Fondo
-      onCerrar={cerrar}
+      onCerrar={() => void cerrar()}
       className="z-40 flex items-stretch justify-center sm:items-center sm:p-6"
     >
       <div
@@ -232,7 +298,7 @@ export function RevisarPieza({
             </>
           }
           titulo={pieza.nombre}
-          onCerrar={cerrar}
+          onCerrar={() => void cerrar()}
           controles={
             <>
               <span className="mr-1.5 hidden rounded-full bg-white/15 px-3 py-1.5 font-mono text-micro font-bold uppercase tracking-wider sm:block">
@@ -250,10 +316,10 @@ export function RevisarPieza({
                   hay que acertarle a la cruz. */}
               {posicion.total > 1 && (
                 <>
-                  <ControlDeVentana onClick={() => ir(-1)} aria-label="Pieza anterior">
+                  <ControlDeVentana onClick={() => void ir(-1)} aria-label="Pieza anterior">
                     <IconoFlecha className="rotate-180" />
                   </ControlDeVentana>
-                  <ControlDeVentana onClick={() => ir(1)} aria-label="Pieza siguiente">
+                  <ControlDeVentana onClick={() => void ir(1)} aria-label="Pieza siguiente">
                     <IconoFlecha />
                   </ControlDeVentana>
                 </>
@@ -377,6 +443,7 @@ export function RevisarPieza({
                       <Boton
                         variante="contorno"
                         tamano="chico"
+                        disabled={enCamino}
                         onClick={() => {
                           setEscribiendo("nuevo");
                           setBorrador("");
@@ -395,7 +462,8 @@ export function RevisarPieza({
                           <CampoDeCambio
                             valor={borrador}
                             onEscribir={setBorrador}
-                            onGuardar={guardarLoEscrito}
+                            onGuardar={() => void guardarLoEscrito()}
+                            ocupado={enCamino}
                             onCancelar={() => {
                               setEscribiendo(null);
                               setBorrador("");
@@ -413,6 +481,7 @@ export function RevisarPieza({
                               <span className="-mt-2.5 flex shrink-0 gap-1">
                                 <button
                                   type="button"
+                                  disabled={enCamino}
                                   onClick={() => {
                                     setEscribiendo(cambio.id);
                                     setBorrador(cambio.texto);
@@ -431,6 +500,7 @@ export function RevisarPieza({
                                     es un cambio que nadie pidió. */}
                                 <button
                                   type="button"
+                                  disabled={enCamino}
                                   onClick={() => {
                                     if (
                                       pieza.cambios.length === 1 &&
@@ -459,7 +529,8 @@ export function RevisarPieza({
                         <CampoDeCambio
                           valor={borrador}
                           onEscribir={setBorrador}
-                          onGuardar={guardarLoEscrito}
+                          onGuardar={() => void guardarLoEscrito()}
+                          ocupado={enCamino}
                           onCancelar={() => {
                             setEscribiendo(null);
                             setBorrador("");
@@ -501,7 +572,7 @@ export function RevisarPieza({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {pendiente && (
               <>
-                <Boton variante="sutil" tamano="chico" onClick={cerrar}>
+                <Boton variante="sutil" tamano="chico" onClick={() => void cerrar()}>
                   Dejar esta para después
                 </Boton>
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -548,7 +619,7 @@ export function RevisarPieza({
                       }}
                     >
                       <IconoEditar />
-                      {enCamino ? "Un segundo…" : "Pedir cambios"}
+                      {haciendo === "pedir_cambios" ? "Un segundo…" : "Pedir cambios"}
                     </Boton>
                   ) : (
                     <span className="flex flex-col items-center gap-0.5">
@@ -558,47 +629,16 @@ export function RevisarPieza({
                         onClick={() => onEvento({ tipo: "pedir_revision_extra" })}
                       >
                         <IconoEditar />
-                        {enCamino ? "Un segundo…" : "Pedir una revisión adicional"}
+                        {haciendo === "pedir_revision_extra"
+                          ? "Un segundo…"
+                          : "Pedir una revisión adicional"}
                       </Boton>
                       {/* En un renglón y no en un `title`: en el teléfono no
                           existe, y es justo la frase que contesta «¿y ahora
                           qué pasa?». */}
                     </span>
                   )}
-                  {/* Con el nombre ya sabido, aprobar es un toque y queda
-                      dicho con quién queda firmado. La ventana de la firma
-                      sigue existiendo para la primera vez y para cambiarlo. */}
-                  <span className="flex flex-col items-center gap-0.5">
-                    <Boton
-                      variante="aprobar"
-                      disabled={enCamino}
-                      onClick={() =>
-                        firma === null
-                          ? onEvento({ tipo: "aprobar", por: "cliente" })
-                          : onEvento({ tipo: "aprobar", por: firma })
-                      }
-                    >
-                      <IconoAprobar />
-                      {enCamino ? "Aprobando…" : "Aprobar"}
-                    </Boton>
-                    {firma !== null && (
-                      <span className="text-micro text-apagado">
-                        aprobás como {firma || "Cliente"}
-                        {onCambiarFirma && (
-                          <>
-                            {" · "}
-                            <button
-                              type="button"
-                              onClick={onCambiarFirma}
-                              className="font-semibold underline underline-offset-2 hover:text-tinta"
-                            >
-                              cambiar
-                            </button>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </span>
+                  {aprobar}
                 </div>
               </>
             )}
@@ -608,6 +648,7 @@ export function RevisarPieza({
                 <Boton
                   variante="sutil"
                   tamano="chico"
+                  disabled={enCamino}
                   onClick={() => onEvento({ tipo: "descartar_cambios" })}
                 >
                   <IconoDeshacer />
@@ -615,12 +656,23 @@ export function RevisarPieza({
                 </Boton>
                 <Boton
                   variante="principal"
-                  onClick={enviarConLoEscrito}
-                  disabled={pieza.cambios.length === 0 && !borrador.trim()}
+                  onClick={() => void enviarConLoEscrito()}
+                  disabled={enCamino || (pieza.cambios.length === 0 && !borrador.trim())}
                 >
                   <IconoEnviar />
                   Enviar revisión
                 </Boton>
+              </>
+            )}
+
+            {/* **Esperando una revisión adicional también se puede aprobar.**
+                Pedirla era un callejón: si después el cliente decidía que así
+                estaba bien, no había botón para decirlo y la pieza quedaba
+                esperando una decisión de la agencia que ya no hacía falta. */}
+            {pieza.estado === "extra_pedida" && (
+              <>
+                <span className="hidden sm:block" />
+                {aprobar}
               </>
             )}
 
@@ -673,11 +725,14 @@ function CampoDeCambio({
   onEscribir,
   onGuardar,
   onCancelar,
+  ocupado = false,
 }: {
   valor: string;
   onEscribir: (t: string) => void;
   onGuardar: () => void;
   onCancelar: () => void;
+  /** Hay algo en camino: lo escrito no se toca hasta que vuelva. */
+  ocupado?: boolean;
 }) {
   // **Se acomoda a la vista al abrirse.** En el teléfono el campo nuevo quedaba
   // debajo del pie fijo, con «Guardar» y «Cancelar» tapados, y la ventana no
@@ -697,6 +752,7 @@ function CampoDeCambio({
         value={valor}
         onChange={(e) => onEscribir(e.target.value)}
         maxLength={LARGO_MAXIMO}
+        readOnly={ocupado}
         rows={3}
         autoFocus
         className="w-full resize-y border border-linea bg-lienzo p-3 text-base sm:text-normal
@@ -708,11 +764,11 @@ function CampoDeCambio({
           variante="principal"
           tamano="chico"
           onClick={onGuardar}
-          disabled={valor.trim().length === 0}
+          disabled={ocupado || valor.trim().length === 0}
         >
           Guardar
         </Boton>
-        <Boton variante="sutil" tamano="chico" onClick={onCancelar}>
+        <Boton variante="sutil" tamano="chico" onClick={onCancelar} disabled={ocupado}>
           Cancelar
         </Boton>
       </div>

@@ -41,10 +41,15 @@ const { linkDeCarpeta, mostrarUOcultar } = await import("@/lib/ajustes");
 
 /** Un frasco de galletas con las de estos links, firmadas como las firma la puerta. */
 async function galletasDe(...tokens: string[]) {
+  return galletasDeOtro(elCliente.id, ...tokens);
+}
+
+/** Lo mismo, pero firmadas para el cliente que se diga. */
+async function galletasDeOtro(clienteId: string, ...tokens: string[]) {
   const frasco = new Map<string, { value: string }>();
   for (const token of tokens) {
     frasco.set(await nombreDeGalleta(token), {
-      value: await valorDeGalleta(token, elCliente.tagDesde),
+      value: await valorDeGalleta(token, { id: clienteId, tagDesde: elCliente.tagDesde }),
     });
   }
   return { get: (nombre: string) => frasco.get(nombre) };
@@ -107,5 +112,16 @@ describe("cambiarle el tag al cliente corta los links de carpeta", () => {
 
     elCliente.tagDesde = Date.now();
     expect(await entradaDe(galletas)).toBeNull();
+  });
+});
+
+// **La galleta queda atada al cliente que puso la clave.** Si la carpeta del
+// link se muda a otro cliente, la galleta que se ganó con la clave del
+// primero no abre nada del segundo.
+describe("una galleta de otro cliente", () => {
+  it("no abre la carpeta aunque el link sea el mismo", async () => {
+    const token = await linkDeCarpeta("sept");
+    expect((await entradaDe(await galletasDe(token)))?.carpeta).toBe("sept");
+    expect(await entradaDe(await galletasDeOtro("otro-cliente", token))).toBeNull();
   });
 });

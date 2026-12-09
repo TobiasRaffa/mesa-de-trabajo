@@ -22,6 +22,7 @@ import {
   leerConversacion,
   leerConversacionEntera,
 } from "@/lib/conversaciones";
+import { enUnPedido } from "@/lib/porPedido";
 import { sinDetalle } from "@/lib/respuestas";
 
 /**
@@ -45,24 +46,30 @@ export async function GET(
   // reloj sería pagar justo el precio que el techo vino a sacar.
   const entera = req.nextUrl.searchParams.get("entera") === "si";
 
-  // Igual que con los archivos: si no corresponde, se contesta como si no
-  // existiera. Un 403 confirmaría que el cliente existe.
-  if (!(await quienPideDe(clienteId, await cookies(), PUERTA))) {
-    return sinDetalle("No encontrado", 404);
-  }
+  // **Todo adentro de un pedido**, como la ruta de la agencia: los mensajes y
+  // «¿hay algo anterior?» leen el mismo hilo, y con la memoria del pedido es
+  // una lectura y no dos (ver `almacen` en `@/lib/conversaciones`). Lo mismo
+  // la ficha del cliente, que la puerta y el portal preguntan más de una vez.
+  return enUnPedido(async () => {
+    // Igual que con los archivos: si no corresponde, se contesta como si no
+    // existiera. Un 403 confirmaría que el cliente existe.
+    if (!(await quienPideDe(clienteId, await cookies(), PUERTA))) {
+      return sinDetalle("No encontrado", 404);
+    }
 
-  try {
-    const [mensajes, hay] = await Promise.all([
-      entera ? leerConversacionEntera(clienteId) : leerConversacion(clienteId),
-      hayAnteriores(clienteId),
-    ]);
-    return Response.json(
-      { mensajes, hayAnteriores: hay && !entera },
-      // Una conversación no se cachea: el sentido de preguntar es enterarse
-      // de lo último.
-      { headers: { "Cache-Control": "no-store" } }
-    );
-  } catch {
-    return sinDetalle("No se pudo leer la conversación", 500);
-  }
+    try {
+      const [mensajes, hay] = await Promise.all([
+        entera ? leerConversacionEntera(clienteId) : leerConversacion(clienteId),
+        hayAnteriores(clienteId),
+      ]);
+      return Response.json(
+        { mensajes, hayAnteriores: hay && !entera },
+        // Una conversación no se cachea: el sentido de preguntar es enterarse
+        // de lo último.
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    } catch {
+      return sinDetalle("No se pudo leer la conversación", 500);
+    }
+  });
 }

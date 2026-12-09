@@ -3,7 +3,12 @@
 // Todo lo que se configura de una carpeta de trabajo.
 
 import { useActionState, useEffect, useState } from "react";
-import { guardarCarpeta, pedirLinkDeCarpeta } from "@/app/(admin)/gestion/acciones";
+import {
+  guardarCarpeta,
+  pedirLinkDeCarpeta,
+  renovarLinkDeCarpeta,
+} from "@/app/(admin)/gestion/acciones";
+import { Preguntar } from "@/admin/Preguntar";
 import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
 import { LinkParaCompartir } from "@/admin/LinkParaCompartir";
@@ -81,6 +86,9 @@ export function ConfiguracionDeCarpeta({
   const [estado, guardar, esperando] = useActionState(guardarCarpeta, null);
   const [token, setToken] = useState(carpeta.token ?? null);
   const [pidiendo, setPidiendo] = useState(false);
+  /** Se tocó «Cambiar» el link y falta confirmar: el viejo deja de abrir. */
+  const [porRenovar, setPorRenovar] = useState(false);
+  const [errorDelLink, setErrorDelLink] = useState<string | null>(null);
 
   const oculta = !carpeta.visible;
 
@@ -91,13 +99,25 @@ export function ConfiguracionDeCarpeta({
     if (estado?.ok) alGuardar();
   }, [estado, alGuardar]);
 
-  async function pedirLink() {
+  /**
+   * Pide el link, o uno nuevo.
+   *
+   * **Con `catch`, y diciendo el motivo.** Un «no» del servidor no se mostraba
+   * y un error de red quedaba suelto: el botón volvía a estar como antes y
+   * nada decía por qué no apareció el link.
+   */
+  async function pedirLink(nuevo: boolean) {
     setPidiendo(true);
+    setErrorDelLink(null);
     try {
-      const r = await pedirLinkDeCarpeta(carpeta.id);
+      const r = await (nuevo ? renovarLinkDeCarpeta : pedirLinkDeCarpeta)(carpeta.id);
       if (r.ok) setToken(r.token);
+      else setErrorDelLink(r.motivo);
+    } catch {
+      setErrorDelLink("No pude con el link. Probá de nuevo.");
     } finally {
       setPidiendo(false);
+      setPorRenovar(false);
     }
   }
 
@@ -157,11 +177,49 @@ export function ConfiguracionDeCarpeta({
       {!oculta && (
         <Renglon titulo="Link de esta carpeta">
           {token ? (
-            <LinkParaCompartir token={token} etiqueta="Solo esta carpeta" />
+            <LinkParaCompartir
+              token={token}
+              etiqueta="Solo esta carpeta"
+              // Como el del cliente: es la forma de cortarle esta carpeta a
+              // quien tenga el link viejo. Pregunta antes.
+              alRenovar={
+                porRenovar ? (
+                  <Preguntar
+                    pregunta="¿Cambiar el link?"
+                    si="Sí, cambiar"
+                    yendo={pidiendo}
+                    onSi={() => pedirLink(true)}
+                    onNo={() => setPorRenovar(false)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPorRenovar(true)}
+                    disabled={pidiendo}
+                    title="El link viejo deja de funcionar en el acto"
+                    className="shrink-0 px-2 py-1.5 text-micro font-extrabold uppercase tracking-wider
+                               text-apagado underline underline-offset-2 transition-colors
+                               hover:text-alerta disabled:opacity-40"
+                  >
+                    Cambiar
+                  </button>
+                )
+              }
+            />
           ) : (
-            <button type="button" onClick={pedirLink} disabled={pidiendo} className={BOTON}>
+            <button
+              type="button"
+              onClick={() => pedirLink(false)}
+              disabled={pidiendo}
+              className={BOTON}
+            >
               {pidiendo ? "Generando…" : "Generar el link"}
             </button>
+          )}
+          {errorDelLink && (
+            <p aria-live="polite" className="text-menudo font-semibold text-alerta">
+              {errorDelLink}
+            </p>
           )}
         </Renglon>
       )}

@@ -13,7 +13,7 @@
 //     este link», firmado por el servidor. Leerla no sirve para entrar a otro
 //     lado y fabricarla necesita la llave.
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import {
   DURACION_DE_GALLETA,
   intentarConFreno,
@@ -21,10 +21,14 @@ import {
   normalizarTag,
   olvidarIntentos,
   puertaDe,
+  PuertaSinRespuesta,
   valorDeGalleta,
+  type Puerta,
 } from "@/lib/acceso";
 import { conexionFrenada } from "@/lib/frenos";
 import { tagValido } from "@/dominio/claves";
+import { pedidoPorHttps } from "@/lib/direcciones";
+import { enNetlify } from "@/lib/entorno";
 
 export type ResultadoDeEntrada = { ok: true } | { ok: false; motivo: string };
 
@@ -64,7 +68,18 @@ export async function entrarConTag(
     };
   }
 
-  const puerta = await puertaDe(token);
+  let puerta: Puerta | null;
+  try {
+    puerta = await puertaDe(token);
+  } catch (error) {
+    // **La base no contestó: eso no es «esa clave no es».** Decirle al
+    // cliente que se equivocó lo manda a pedirle la clave a la agencia por
+    // algo que se arregla solo. Ya quedó en el registro (`puertaDe`).
+    if (error instanceof PuertaSinRespuesta) {
+      return { ok: false, motivo: "No pudimos revisar la clave ahora. Probá en un rato." };
+    }
+    throw error;
+  }
   // Un link que no vale y un tag equivocado dan el mismo mensaje: distinguirlos
   // le diría a quien prueba si el link al menos existe.
   const tagDelCliente = puerta ? normalizarTag(puerta.cliente.tag) : "";
@@ -82,9 +97,10 @@ export async function entrarConTag(
   await olvidarIntentos(token);
 
   const galletas = await cookies();
-  // Se firma con el `tagDesde` de ahora: si mañana le cambian el tag al
-  // cliente, esta galleta deja de dar la firma (ver `valorDeGalleta`).
-  const valor = await valorDeGalleta(token, puerta.cliente.tagDesde);
+  // Se firma para este cliente y con el `tagDesde` de ahora: si mañana le
+  // cambian el tag, o la carpeta del link pasa a otro cliente, esta galleta
+  // deja de dar la firma (ver `valorDeGalleta`).
+  const valor = await valorDeGalleta(token, puerta.cliente);
   galletas.set(await nombreDeGalleta(token), valor, {
     // El navegador no puede leerla desde JavaScript: si alguna vez entra un
     // script ajeno en la página, no se la puede llevar.
@@ -92,8 +108,12 @@ export async function entrarConTag(
     sameSite: "lax",
     path: "/",
     maxAge: DURACION_DE_GALLETA,
-    // En producción solo viaja por https. En la máquina no, porque ahí es http.
-    secure: process.env.NODE_ENV === "production",
+    // **Solo por https si el pedido llegó por https**, no «si es producción».
+    // En modo producción en la PC de la casa el teléfono entra por
+    // `http://192.168.x.x`, y el navegador tira una galleta `secure` que
+    // llega por http: el cliente ponía bien la clave y volvía a la puerta.
+    // En Netlify siempre es https, así que allá sale siempre con `secure`.
+    secure: enNetlify() || pedidoPorHttps(await headers()),
   });
 
   return { ok: true };

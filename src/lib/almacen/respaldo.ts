@@ -46,6 +46,16 @@ export function losQueSobran(nombres: string[], cuantos = CUANTOS_SE_GUARDAN): s
   return respaldos.slice(0, Math.max(0, respaldos.length - cuantos));
 }
 
+/**
+ * Cuánto se espera a Storage en cada pedido.
+ *
+ * **Sin tope, un Storage que no contesta colgaba la tarea entera.** El
+ * respaldo corre adentro del primer pedido de la tarea diaria, y la tarea
+ * tiene treinta segundos: esperando acá se quedaba sin tiempo para mandar los
+ * recordatorios. Con el tope, falla con un motivo y la tarea sigue.
+ */
+export const ESPERA_DEL_DEPOSITO_MS = 8_000;
+
 async function alDeposito(ruta: string, init: RequestInit): Promise<Response> {
   const cred = credenciales();
   if (!cred) throw new Error("Faltan SUPABASE_URL y SUPABASE_SERVICE_KEY.");
@@ -53,6 +63,7 @@ async function alDeposito(ruta: string, init: RequestInit): Promise<Response> {
     ...init,
     headers: { apikey: cred.llave, Authorization: `Bearer ${cred.llave}`, ...init.headers },
     cache: "no-store",
+    signal: AbortSignal.timeout(ESPERA_DEL_DEPOSITO_MS),
   });
 }
 

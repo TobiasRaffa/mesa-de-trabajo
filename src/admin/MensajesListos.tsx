@@ -12,17 +12,19 @@
 
 import { useState } from "react";
 import { PLANTILLAS, type Datos, type Plantilla } from "@/lib/plantillas";
+import { linkDelPortal } from "@/lib/direcciones";
 
 /**
  * El texto de una plantilla, con el link entero.
  *
  * **La ficha pasa «/t/…», un camino dentro de la aplicación.** Pegado en un
  * WhatsApp o en un mail eso no es un link, y el cliente no llegaba a ningún
- * lado. Se completa con el dominio desde donde se está mirando, como ya hace
- * el aviso de entrega.
+ * lado. Se completa con el dominio del portal si está configurado
+ * (`NEXT_PUBLIC_PORTAL_URL`) y, si no, con el de donde se está mirando, igual
+ * que el aviso de entrega.
  */
 export function textoListo(plantilla: Plantilla, datos: Datos, origen: string): string {
-  return plantilla.texto({ ...datos, link: new URL(datos.link, origen).toString() });
+  return plantilla.texto({ ...datos, link: linkDelPortal(datos.link, origen) });
 }
 
 export function MensajesListos({

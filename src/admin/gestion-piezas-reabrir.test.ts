@@ -218,3 +218,53 @@ describe("reabrir deja escrito por qué", () => {
     expect(reapertura!.detalle!.length).toBeLessThanOrEqual(200);
   });
 });
+
+// **El archivo aprobado lo movieron a mano a «Entregas finales».** La
+// aplicación no lo sabía —la pieza no estaba marcada como mudada— y reabría
+// igual: el cliente recibía para revisar una pieza cuyo archivo ya no estaba
+// en la carpeta.
+describe("reabrir una pieza cuyo archivo aprobado se movió a mano", () => {
+  /** Aprobó la V3, «C», que ya no está en la carpeta: quedan la V1 y la V2. */
+  const movidaAMano = () => ({
+    carpetaId: CARPETA,
+    estado: "final" as const,
+    ronda: 2,
+    rondasExtra: 0,
+    cambios: [],
+    enviada: false,
+    mudada: false,
+    entregadaEl: "2026-08-01T12:00:00.000Z",
+    versionEntregada: 3,
+    archivoEntregado: "C",
+    archivos: ["A", "B", "C"],
+    historia: [],
+  });
+
+  it("si se puede traer de vuelta, lo trae y la reabre", async () => {
+    piezas[PIEZA] = movidaAMano();
+    devolverDesdeFinales.mockResolvedValue({ movida: true });
+
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
+
+    expect(r.ok).toBe(true);
+    expect(devolverDesdeFinales).toHaveBeenCalledWith("cliente", "C", CARPETA);
+    const guardada = piezas[PIEZA] as Guardada;
+    expect(guardada.estado).not.toBe("final");
+    expect(guardada.historia.map((h) => h.que)).toContain("devuelta_a_su_carpeta");
+  });
+
+  it("si no se puede, no la reabre y dice qué falta", async () => {
+    piezas[PIEZA] = movidaAMano();
+    devolverDesdeFinales.mockResolvedValue({
+      movida: false,
+      motivo: "El archivo ya no está en «Entregas finales».",
+      permanente: true,
+    });
+
+    const r = await reabrirPieza(CARPETA, PIEZA, "mandaron el archivo equivocado");
+
+    expect(r.ok).toBe(false);
+    expect(r.motivo).toContain("no está en su carpeta");
+    expect((piezas[PIEZA] as Guardada).estado).toBe("final");
+  });
+});

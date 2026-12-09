@@ -36,10 +36,19 @@ export function Visibilidad({
     setGuardando(true);
     setError(null);
     empezar(async () => {
-      const r = await cambiarVisibilidad(ids, nuevo);
-      setGuardando(false);
-      if (r.ok) alGuardar();
-      else setError(r.motivo ?? "No pude guardarlo.");
+      // **Con `catch`.** Un error adentro de la transición —la red, el
+      // servidor— no se queda acá: sube a la página de error y se lleva la
+      // pantalla entera. Se dice al lado del interruptor, como cualquier otro motivo.
+      // Y `guardando` se apaga siempre: si no, el interruptor quedaba trabado.
+      try {
+        const r = await cambiarVisibilidad(ids, nuevo);
+        if (r.ok) alGuardar();
+        else setError(r.motivo ?? "No pude guardarlo.");
+      } catch {
+        setError("No pude guardarlo. Probá de nuevo.");
+      } finally {
+        setGuardando(false);
+      }
     });
   }
 

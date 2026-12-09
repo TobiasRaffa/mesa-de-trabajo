@@ -43,12 +43,19 @@ export function Responsable({
 
   function confirmar() {
     guardar(async () => {
-      const r = await guardarResponsable(nivel, id, elegido, carpetaId);
-      if (r.ok) {
-        setError(null);
-        alGuardar?.();
-      } else {
-        setError(r.motivo);
+      // **Con `catch`.** Un error adentro de la transición —la red, el
+      // servidor— no se queda acá: sube a la página de error y se lleva la
+      // pantalla entera. Se dice al lado del campo, como cualquier otro motivo.
+      try {
+        const r = await guardarResponsable(nivel, id, elegido, carpetaId);
+        if (r.ok) {
+          setError(null);
+          alGuardar?.();
+        } else {
+          setError(r.motivo);
+        }
+      } catch {
+        setError("No se pudo guardar. Probá de nuevo.");
       }
     });
   }

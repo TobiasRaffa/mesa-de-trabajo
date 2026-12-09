@@ -77,4 +77,15 @@ describe("el link de restablecer", () => {
     await crearLinkDeRestablecer("otra");
     expect(await personaDelLink(deNari!)).toBe("nari");
   });
+
+  it("los pedidos vencidos de cualquiera se van al pedir uno nuevo", async () => {
+    // **Un link que nadie abrió quedaba guardado para siempre**: solo se
+    // borraba si alguien lo abría después de vencer.
+    guardado["vencido-de-otra"] = { personaId: "otra", vence: Date.now() - 1000 };
+    const vigente = await crearLinkDeRestablecer("tercera");
+    await crearLinkDeRestablecer("nari");
+
+    expect(guardado).not.toHaveProperty("vencido-de-otra");
+    expect(await personaDelLink(vigente!)).toBe("tercera");
+  });
 });

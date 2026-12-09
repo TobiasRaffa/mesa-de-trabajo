@@ -17,6 +17,11 @@ queda firmado con su nombre en vez de «El equipo».
 
 Lo que hay que saber para arrancar:
 
+> **Si hay datos en esta computadora para migrar, esto no se hace**: el
+> equipo, con sus contraseñas, viaja con la migración (paso 2), y correr este
+> SQL o abrir la aplicación antes de migrar complica la migración. Esto es
+> para arrancar con una base vacía.
+
 1. **No hay clave maestra para entrar.** La primera persona de Administración
    se carga directo en la base, con su correo y un **código de alta**. En
    Supabase → SQL Editor (cambiá el correo, en minúsculas; el código **no lo
@@ -164,8 +169,12 @@ funciona: el disco es de solo lectura y se borra entero en cada despliegue.
 
 No es un detalle a mejorar después. Sin base de datos, la aplicación abriría
 igual, se vería bien, y **cada cosa que se cargara se perdería sin un solo
-mensaje de error**. Por eso la aplicación se niega a compilar en Netlify si no
-encuentra Supabase configurado: falla ahí, cuando todavía no hay nadie usándola.
+mensaje de error**. Por eso la aplicación se niega a arrancar en Netlify si no
+encuentra Supabase configurado: al compilar y también en ejecución (antes
+miraba `NETLIFY`, que solo existe al compilar; ahora también `SITE_ID`, que
+Netlify pone en ejecución). Y **en modo producción en cualquier lado** —la PC
+incluida— los archivos hay que pedirlos con `ALMACEN=archivos`: sin Supabase y
+sin eso, no arranca, con un mensaje que dice qué falta.
 
 Entonces: **Supabase primero, Netlify después.**
 
@@ -209,36 +218,163 @@ chat, ni en un correo, ni en el código.
 ## 2. Pasar lo que ya está cargado
 
 Si para entonces hay datos cargados en esta computadora —clientes, tags,
-calendarios, chats— hay que subirlos: la base arranca vacía.
+calendarios, chats, el equipo con sus contraseñas— hay que subirlos: la base
+arranca vacía. Lo hace `supabase/migrar.mjs`. Se hace **una vez, de corrido y
+en este orden**; si algo no coincide con lo que dice acá, se para.
 
-Lo hace un script, `supabase/subir-datos.mjs`. **Antes de tocar nada, copiá la
-carpeta `datos/` a otro lado**: es el único lugar donde está eso.
+### 2.1. Congelar y copiar `datos/`
 
-Primero mirar qué haría, sin escribir nada:
+1. **Apagar la aplicación** (cerrar la ventana de `Encender.bat`). Lo que se
+   cargue después de copiar no viaja.
+2. **Copiar la carpeta `datos/` entera** a otro lado (un pendrive, otra
+   carpeta con la fecha en el nombre). Es el único lugar donde está todo.
 
-```bash
-node supabase/subir-datos.mjs
+### 2.2. Preparar Supabase, y que nada lo toque antes de migrar
+
+1. Pegar `001`, `002` y `003` como dice el paso 1.
+2. **No abrir la aplicación de producción todavía**: ni `/gestion`, ni
+   `/diagnostico`, ni correr el SQL de «la primera administradora» del
+   principio de este documento. Abrir cualquier pantalla con la base vacía
+   **descubre los clientes en Drive y les genera tokens nuevos**: después la
+   migración encuentra esos clientes como «choques», deja los de Supabase, y
+   **los links que los clientes ya tienen dejan de andar**. El equipo, con sus
+   contraseñas, viene de `datos/`: no hace falta el SQL.
+
+### 2.3. `.env.migracion`, con las llaves de producción
+
+En la carpeta del proyecto, un archivo nuevo llamado `.env.migracion` con dos
+líneas, las del proyecto de **producción** (Project Settings → API):
+
+```
+SUPABASE_URL=<Project URL del proyecto de producción>
+SUPABASE_SERVICE_KEY=<service_role key del proyecto de producción>
 ```
 
-Imprime cuántos documentos hay en cada colección. Si el número pinta bien:
+**No uses `.env.local`**: apunta al Supabase de desarrollo. El script se niega
+a correr si las llaves no vienen de `.env.migracion`, y también si apuntan al
+mismo Supabase que `.env.local`. El archivo no se sube al repositorio
+(`.gitignore` lo tapa).
 
-```bash
-node supabase/subir-datos.mjs --escribir
+### 2.4. El plan, sin escribir nada
+
+Desde la carpeta del proyecto, en PowerShell o en cmd (es igual):
+
+```
+node --env-file=.env.migracion supabase/migrar.mjs
 ```
 
-Necesita `SUPABASE_URL` y `SUPABASE_SERVICE_KEY` cargadas, las mismas del paso
-anterior. **No escribe si la base ya tiene algo**: si la migración ya se hizo,
-avisa y no hace nada.
+Primero muestra **a qué base va** —fijate que sea la de producción— y comprueba
+que estén la tabla, la columna `version` y la función `guardar_varios`; si falta
+algo, dice qué pegar y no sigue. Después, colección por colección: cuántos
+documentos son **nuevos**, cuántos ya están **iguales** y cuántos **chocan**
+(mismo documento, contenido distinto). Con la base recién preparada, todo
+tendría que ser «nuevas».
 
-Cada archivo de `datos/` es una colección y cada clave adentro es un documento
-—`clientes.json` → filas con `coleccion = 'clientes'`—, salvo `secreto.json` y
-`leidos.json`, que son un documento solo y van como una fila `unico`. Eso lo
-sabe el script, y hay una prueba que verifica que la lista siga siendo la que
-el código usa.
+No se suben, a propósito: `secreto` (la llave de galletas de esta máquina; en
+producción firma `SECRETO_DE_SESION`, así que cada cliente vuelve a poner su
+clave una vez), `frenos`, `restablecer` y `olvidos` (cosas de paso, que vencen
+solas). Las colecciones vacías se saltean.
 
-Después de subir, abrí la aplicación con las variables puestas y mirá tres
-cosas: que estén los clientes, que el tablero muestre lo que tiene que
-mostrar, y que una conversación tenga sus mensajes.
+### 2.5. Escribir
+
+```
+node --env-file=.env.migracion supabase/migrar.mjs --escribir
+```
+
+- **Solo inserta lo que falta.** Lo que ya está en Supabase no se toca, y si
+  algo apareció entre el plan y la escritura, tampoco.
+- **Los choques se dejan como están en Supabase**, salvo que se nombre la
+  colección: `--pisar=clientes,piezas`. Aun así, si alguien lo cambió desde el
+  plan, no se pisa.
+- **Antes de escribir guarda una copia** de lo que había en Supabase, y mientras
+  escribe, un **manifiesto** de lo que hizo. Los dos quedan en `migracion/`
+  (no se sube al repositorio: es la base entera).
+- **Conserva el orden de alta** de cada colección.
+- Al terminar vuelve a leer todo y compara documento por documento lo que
+  escribió.
+
+Si salió algo mal, **se vuelve atrás con el manifiesto**, y solo lo que hizo la
+migración —lo que alguien tocó después se deja—:
+
+```
+node --env-file=.env.migracion supabase/migrar.mjs --deshacer migracion/manifiesto-<fecha>.json
+node --env-file=.env.migracion supabase/migrar.mjs --deshacer migracion/manifiesto-<fecha>.json --escribir
+```
+
+### 2.6. Verificar
+
+```
+node --env-file=.env.migracion supabase/migrar.mjs --verificar
+```
+
+Compara cada documento de `datos/` con el de Supabase y dice, por colección,
+cuántos están iguales, cuántos faltan y cuántos son distintos. Tiene que decir
+«Todo lo de datos/ está en Supabase, igual».
+
+Después, con la aplicación de producción ya configurada (paso 3, o «Modo
+producción en la PC» más abajo):
+
+1. Abrir **un link viejo de un cliente**, `/t/<token>`, de los que ya se
+   mandaron. Tiene que pedir la clave y, con la clave, mostrar sus carpetas.
+   Si dice «Este link no está disponible», el token no viajó: parar y mirar.
+2. Entrar a gestión con un usuario de siempre, y mirar que estén los clientes,
+   que el tablero muestre lo que tiene que mostrar, y que una conversación
+   tenga sus mensajes.
+3. `/diagnostico` tiene que decir **Supabase** y los dos chequeos de la base en
+   verde.
+
+### 2.7. Después de migrar
+
+1. **Renovar los códigos de alta** que estuvieran pendientes (Admin → El
+   equipo): viajaron en la copia y anduvieron por esta computadora.
+2. **Secretos nuevos para producción**: `CLAVE_DE_ADMIN` y `SECRETO_DE_SESION`
+   no pueden ser los de esta máquina (el comando para generarlos está en el
+   paso 3).
+3. **Renombrar `datos/`** (por ejemplo, `datos-migrado-<fecha>`), para que
+   nada vuelva a escribir ahí creyendo que es la base buena. La copia del paso
+   2.1 se guarda.
+4. Borrar `.env.migracion` cuando no haga falta más, o guardarlo fuera de la
+   carpeta del proyecto: es la llave que puede todo. Los respaldos se bajan con
+   el mismo archivo (ver «Los respaldos»).
+
+---
+
+## Modo producción en la PC
+
+Hoy la aplicación corre con `Encender.bat` → `npm run dev`. Para usarla en
+serio desde esta computadora, contra Supabase, se compila una vez y se arranca
+en modo producción:
+
+```
+npm run build
+npm run start
+```
+
+**Qué archivos de entorno lee cada modo** (Next los lee en este orden y gana
+el primero que tenga la variable):
+
+| Modo                         | Lee                                                       |
+| ---------------------------- | --------------------------------------------------------- |
+| `npm run dev`                | `.env.development.local`, `.env.local`, `.env.development`, `.env` |
+| `npm run build` / `npm run start` | `.env.production.local`, `.env.local`, `.env.production`, `.env` |
+
+- **En `next start` NO se lee `.env.development.local`**, que es el que hoy
+  vacía las variables de Supabase para que el modo desarrollo use `datos/`.
+- **`.env.local` se lee en los dos modos**, y apunta al Supabase de
+  desarrollo. Por eso las credenciales de producción van en
+  **`.env.production.local`** (gana sobre `.env.local`): `SUPABASE_URL`,
+  `SUPABASE_SERVICE_KEY`, `CLAVE_DE_ADMIN` y `SECRETO_DE_SESION` (32
+  caracteres o más; más corto no arranca).
+- **Sin Supabase, en modo producción la aplicación no arranca**: falla al
+  compilar o al arrancar con un mensaje que dice qué falta. Si de verdad se
+  quiere seguir con `datos/` en modo producción, se pone `ALMACEN=archivos` en
+  `.env.production.local`. Es una decisión, no un olvido.
+- `NEXT_PUBLIC_PORTAL_URL` **no va** en la PC: hay un solo sitio, y los links
+  salen con la dirección desde donde se mira.
+
+**Desde el teléfono**, por `http://192.168.x.x:3000`, se entra igual que en
+desarrollo: las galletas llevan `secure` solo cuando el pedido llegó por
+https, así que por la red de casa (http) el navegador no las tira.
 
 ---
 
@@ -259,7 +395,18 @@ mostrar, y que una conversación tenga sus mensajes.
    | `GOOGLE_SA_EMAIL`      | compila, pero no se ve ninguna carpeta ni archivo   |
    | `GOOGLE_SA_KEY`        | igual                                              |
    | `CLAVE_DE_ADMIN`       | no compila (solo en gestión: en el portal no va)   |
-   | `SECRETO_DE_SESION`    | no compila                                         |
+   | `SECRETO_DE_SESION`    | no compila (y con menos de 32 caracteres, tampoco) |
+   | `NEXT_PUBLIC_PORTAL_URL` | los links de cliente salen con el dominio de gestión |
+
+   **`NEXT_PUBLIC_PORTAL_URL`** va en **los dos sitios**, con la dirección
+   pública del portal y sin barra al final. Con ella, los links que se copian
+   en gestión (`/t/<token>`) salen con el dominio del portal, y en cualquier
+   otro dominio `/t/…` contesta 404: un cliente nunca termina guardando un link
+   del sitio de gestión. Next la escribe adentro del código al compilar, así
+   que cambiarla pide volver a desplegar.
+
+   **`ALMACEN`** no va en Netlify: allá se usa Supabase siempre, y con
+   `ALMACEN=archivos` no arranca.
 
    Para el correo de «olvidé mi contraseña» y los avisos: `GMAIL_USUARIO`, la
    cuenta que manda, y `GMAIL_CLAVE_DE_APLICACION`, su contraseña de
@@ -302,8 +449,10 @@ mostrar, y que una conversación tenga sus mensajes.
 
 En este orden, que va de lo que falla feo a lo que falla fácil:
 
-- [ ] Abrir `/diagnostico`. Tiene que decir **Supabase**, no «archivos». Si
-      dice archivos, algo está mal y hay que parar acá.
+- [ ] Abrir `/diagnostico`. Tiene que decir **Supabase**, no «archivos», y los
+      dos chequeos de la base —la tabla con su columna `version`, y la función
+      `guardar_varios`— en verde. Si algo no, dice qué migración pegar; hay que
+      parar acá. (Con datos que migrar, esto va **después** del paso 2.)
 - [ ] Abrir `/` a secas: no tiene que llevar a ningún lado. Es la dirección que
       queda cuando alguien borra el final del link.
 - [ ] Abrir `/gestion`. **Tiene que pedir entrar.** Si abre derecho, la puerta
@@ -352,6 +501,11 @@ mismas variables que la aplicación. Hace dos cosas:
   un archivo por día, y borra solo los de hace más de treinta días. El depósito
   es privado: no tiene link, y la aplicación lo crea sola la primera vez.
 
+Netlify le da 30 segundos. El respaldo tiene tope de tiempo, y los pedidos de
+cada cliente se disparan todos y **no se espera al último**: lo que no
+terminó a tiempo sigue en el servidor, y el registro dice cuántos quedaron
+«en camino». El resultado de cada cliente queda en el registro del sitio.
+
 Si algo falla, queda en **Logs → Functions → tarea-diaria**, y ahí mismo está
 «Run now» para correrla sin esperar a mañana.
 
@@ -363,17 +517,19 @@ vive en el mismo proyecto que la base, así que **no cubre perder el proyecto
 entero**. Para eso, de vez en cuando, bajar una copia a esta computadora:
 
 ```bash
-node --env-file=.env.local supabase/restaurar-respaldo.mjs --bajar
+node --env-file=.env.migracion supabase/restaurar-respaldo.mjs --bajar
 ```
 
-Queda en `respaldos/`, que no se sube al repositorio (es la base entera, con
+Con `.env.migracion` (las llaves de producción del paso 2.3) y no con
+`.env.local`, que apunta al Supabase de desarrollo. Queda en `respaldos/`,
+que no se sube al repositorio (es la base entera, con
 las claves y los chats). Con una fecha, baja la de ese día:
 `--bajar 2026-09-23`.
 
 **Para volver atrás** después de un error, primero mirar qué cambiaría:
 
 ```bash
-node --env-file=.env.local supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz
+node --env-file=.env.migracion supabase/restaurar-respaldo.mjs respaldos/respaldo-2026-09-23.json.gz
 ```
 
 Muestra, colección por colección, cuántos documentos volverían a como estaban
@@ -442,5 +598,8 @@ lado a otro: eso sigue sin hacerse solo, a propósito.
 - **Los archivos siguen en Drive.** La aplicación no guarda ninguno: muestra lo
   que hay en Drive y anota qué pasó con cada cosa. Perder la aplicación no
   pierde ningún archivo.
-- **No se borra nada.** Ni piezas, ni mensajes, ni historial. Lo que se saca de
-  la vista se marca, no se elimina.
+- **Lo que es trabajo no se borra.** Ni piezas, ni mensajes, ni historial: lo
+  que se saca de la vista se marca, no se elimina. **Lo que es de paso, sí, y
+  solo**: los links de «olvidé mi contraseña» vencidos, la cuenta de intentos
+  fallidos, las marcas de recordatorios de más de noventa días (una entrega
+  de hace más de eso ya no avisa) y los respaldos de más de treinta días.

@@ -54,26 +54,36 @@ const CABECERAS = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   },
-  {
-    // Una política parcial, a propósito.
-    //
-    // Falta `script-src`, que es la parte más valiosa, pero exige firmar cada
-    // script que Next genera y romperlo es fácil. Lo que está acá no puede
-    // romper nada y ya cierra las puertas más grandes: que nos metan en un
-    // marco, que reescriban la base de las direcciones, que manden un
-    // formulario a otro sitio, o que carguen un complemento.
-    key: "Content-Security-Policy",
-    value: [
-      "frame-ancestors 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'",
-      // Las miniaturas pasan por nuestro servidor, así que no hace falta
-      // permitir ningún origen de imágenes ajeno.
-      "img-src 'self' data:",
-    ].join("; "),
-  },
 ];
+
+/**
+ * La política de seguridad de lo que **no** es una pantalla.
+ *
+ * **La de las pantallas la pone `src/proxy.ts`**, con `script-src` y un nonce
+ * nuevo por pedido: un nonce no se puede escribir acá, que es fijo. Esta queda
+ * para `/api` y `/_next`, que no pasan por el proxy o no dibujan nada.
+ *
+ * No se le pone a todo, como antes: Next aplica primero estas cabeceras y
+ * después las del proxy, y con la misma clave en los dos lados cuál gana
+ * depende de dónde corra —en la computadora pisa el proxy; en Netlify no hay
+ * por qué suponerlo—. Una sola fuente por ruta no depende de eso.
+ *
+ * Las directivas son las mismas que las fijas del proxy (hay una prueba que lo
+ * verifica): que nos metan en un marco, que reescriban la base de las
+ * direcciones, que manden un formulario a otro sitio, o que carguen un
+ * complemento. Las miniaturas pasan por nuestro servidor, así que no hace
+ * falta permitir ningún origen de imágenes ajeno.
+ */
+const POLITICA_SIN_PANTALLA = {
+  key: "Content-Security-Policy",
+  value: [
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "img-src 'self' data:",
+  ].join("; "),
+};
 
 const nextConfig: NextConfig = {
   // El indicador de desarrollo de Next vive abajo a la izquierda, que es
@@ -152,6 +162,8 @@ const nextConfig: NextConfig = {
             ]
           : CABECERAS,
       },
+      { source: "/api/:ruta*", headers: [POLITICA_SIN_PANTALLA] },
+      { source: "/_next/:ruta*", headers: [POLITICA_SIN_PANTALLA] },
     ];
   },
 };

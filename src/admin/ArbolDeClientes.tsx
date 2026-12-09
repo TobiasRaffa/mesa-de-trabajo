@@ -123,7 +123,13 @@ const Abierta = createContext<{
     /** La carpeta de trabajo, la de primer nivel: es la que da el rótulo. */
     trabajo: NodoCarpeta,
     clienteId: string,
-    piezaId: string
+    piezaId: string,
+    /**
+     * Vuelve a leer la carpeta que la contiene, si en la ventana se cambió
+     * algo. Sin esto, entregar desde la ventana dejaba el renglón diciendo
+     * «1 sin entregar» al cerrarla.
+     */
+    alCambiar: () => void
   ) => void;
   /** Lo que se escribió en el buscador. Vacío es «todo». */
   busqueda: string;
@@ -404,6 +410,7 @@ export function ArbolDeClientes({
   const [mirando, setMirando] = useState<{
     trabajo: TrabajoParaMirar;
     pieza: string;
+    alCambiar: () => void;
   } | null>(null);
 
   /**
@@ -442,10 +449,12 @@ export function ArbolDeClientes({
         contenedora: NodoCarpeta,
         trabajo: NodoCarpeta,
         clienteId: string,
-        piezaId: string
+        piezaId: string,
+        alCambiar: () => void
       ) =>
         setMirando({
           pieza: piezaId,
+          alCambiar,
           trabajo: {
             clienteId,
             // El nombre sale de la lista que ya tenemos: la fila no lo lleva
@@ -511,6 +520,7 @@ export function ArbolDeClientes({
           equipo={equipo}
           soloPieza={mirando.pieza}
           onCerrar={() => setMirando(null)}
+          alCambiar={mirando.alCambiar}
         />
       )}
     </Abierta.Provider>
@@ -890,9 +900,18 @@ function FilaCarpeta({
     },
     [carpeta.id, carpeta.diasQueCorren, carpeta.responsableQueCorre, alResumir]
   );
-  /** Para los que avisan que algo cambió adentro: solo volver a leer. */
+  /**
+   * Para los que avisan que algo cambió adentro: volver a leer, y poner al día
+   * el renglón de esta carpeta con lo que se contó.
+   *
+   * **El renglón también, y no solo lo de adentro.** Entregar, esconder o
+   * pasar a finales una pieza desde su ficha o desde la ventana cambia
+   * cuántas faltan entregar, y eso lo dice el renglón de esta carpeta: sin
+   * avisar arriba seguía diciendo «1 sin entregar». La lectura es la misma;
+   * las cuentas ya vienen en ella.
+   */
   const refrescar = useCallback(() => {
-    traer();
+    traer({ avisarArriba: true });
   }, [traer]);
 
   // **Se vuelve a leer al abrir**, y se avisa al árbol para que el buscador
@@ -1212,7 +1231,8 @@ function FilaArchivo({
                 enTrabajo.contenedora,
                 enTrabajo.trabajo,
                 enTrabajo.clienteId,
-                archivo.id
+                archivo.id,
+                alGuardar
               )
             }
             title={`Ver ${archivo.nombreCompleto}`}

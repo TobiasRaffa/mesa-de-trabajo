@@ -103,13 +103,101 @@ async function pedirToken(): Promise<string> {
 const ESPERA_MS = 20_000;
 
 /**
+ * Cuántos pedidos a Drive viajan a la vez, como mucho.
+ *
+ * **Sin tope, una pantalla grande era una ráfaga.** El tablero lista cada
+ * carpeta de cada cliente, el portal pide los comentarios de cada vuelta de
+ * cada pieza, y todo sale con `Promise.all`: cientos de pedidos en el mismo
+ * instante. Google contesta eso con 429 —o con un 403 «rateLimitExceeded»—, y
+ * esos fallos se veían como carpetas vacías o piezas que no estaban. Doce a la
+ * vez alcanza para que una pantalla no espere en fila y no despierta el límite.
+ */
+const A_LA_VEZ = 12;
+
+let enVuelo = 0;
+const enEspera: Array<() => void> = [];
+
+/** Espera un lugar entre los `A_LA_VEZ`. Hay que devolverlo con `soltarLugar`. */
+function tomarLugar(): Promise<void> {
+  if (enVuelo < A_LA_VEZ) {
+    enVuelo++;
+    return Promise.resolve();
+  }
+  // El lugar pasa de mano directo: `enVuelo` no baja y vuelve a subir, así
+  // nadie que llegue en el medio se cuela delante de la fila.
+  return new Promise((listo) => enEspera.push(listo));
+}
+
+function soltarLugar(): void {
+  const siguiente = enEspera.shift();
+  if (siguiente) siguiente();
+  else enVuelo--;
+}
+
+/** Cuántas veces se vuelve a intentar un pedido que Google frenó o no pudo atender. */
+const REINTENTOS = 2;
+
+/**
+ * Lo más que se espera para reintentar. Si Google pide más con `Retry-After`,
+ * no se reintenta: una pantalla colgada medio minuto es peor que decir que
+ * Drive no contestó.
+ */
+const ESPERA_MAXIMA_MS = 8_000;
+
+/** Los motivos con los que Drive dice «frená», cuando lo dice con un 403. */
+const LIMITES = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
+
+/**
+ * Si el cuerpo de un error de Drive dice que es por límite de uso.
+ *
+ * **Un 403 de Drive quiere decir dos cosas muy distintas**: «no tenés permiso
+ * sobre esto» y «estás pidiendo demasiado rápido». La diferencia está en el
+ * motivo, adentro del cuerpo.
+ */
+export function esPorLimite(cuerpo: unknown): boolean {
+  const errores = (cuerpo as { error?: { errors?: Array<{ reason?: unknown }> } } | null)?.error
+    ?.errors;
+  return Array.isArray(errores) && errores.some((e) => LIMITES.has(String(e?.reason)));
+}
+
+/** Si vale la pena volver a intentar: Google frenó o tuvo un problema suyo. */
+async function hayQueReintentar(r: Response): Promise<boolean> {
+  if (r.status === 429 || r.status >= 500) return true;
+  if (r.status !== 403) return false;
+  // Se lee una copia: si no es por límite, quien llamó lee el original.
+  return esPorLimite(await r.clone().json().catch(() => null));
+}
+
+/**
+ * Cuánto esperar antes del reintento `n` (desde 0), o `null` si no conviene.
+ *
+ * Si Google dice cuánto con `Retry-After`, eso. Si no, **creciendo y con algo
+ * de azar**: medio segundo, un segundo, y un poco más para cada uno, así los
+ * pedidos frenados juntos no vuelven todos en el mismo instante a chocar
+ * contra el mismo límite.
+ */
+function esperaParaReintentar(r: Response, n: number): number | null {
+  const dicho = r.headers.get("retry-after");
+  if (dicho) {
+    const segundos = Number(dicho);
+    const ms = Number.isFinite(segundos)
+      ? segundos * 1000
+      : Date.parse(dicho) - Date.now();
+    if (Number.isFinite(ms)) return ms > ESPERA_MAXIMA_MS ? null : Math.max(0, ms);
+  }
+  return 500 * 2 ** n + Math.random() * 250;
+}
+
+/**
  * Un pedido a Drive, firmado.
  *
- * Junta las tres cosas que cada llamada repetía o se olvidaba: poner el token,
- * ponerle un límite de tiempo, y —lo que no hacía ninguna— **volver a intentar
- * una vez si Google contesta 401**, tirando antes el token guardado. Sin eso,
- * rotar la llave de servicio rompía la aplicación entera hasta que el token
- * venciera solo.
+ * Junta lo que cada llamada repetía o se olvidaba: poner el token, ponerle un
+ * límite de tiempo, **volver a intentar una vez si Google contesta 401**
+ * —tirando antes el token guardado; sin eso, rotar la llave de servicio
+ * rompía la aplicación entera hasta que el token venciera solo—, **no tener
+ * más de `A_LA_VEZ` pedidos en el aire**, y **reintentar lo que Google frenó**
+ * (429, 5xx, 403 por límite) con espera creciente. Está acá, en el único
+ * lugar por donde pasa todo, para que ninguna pantalla nueva pueda olvidarlo.
  */
 async function aDrive(
   url: string,
@@ -124,18 +212,38 @@ async function aDrive(
    */
   sinLimite = false
 ): Promise<Response> {
-  const pedir = async () =>
+  const firmado = async () =>
     fetch(url, {
       ...init,
       headers: { ...init.headers, Authorization: "Bearer " + (await tokenDeGoogle()) },
       ...(sinLimite ? {} : { signal: AbortSignal.timeout(ESPERA_MS) }),
     });
 
-  const r = await pedir();
-  if (r.status !== 401) return r;
+  // **El lugar se tiene mientras se espera la respuesta, no el cuerpo.** Un
+  // archivo de cientos de megas se baja después, por su caño: retener el
+  // lugar todo ese tiempo dejaría a la pantalla entera esperando una descarga.
+  const pedir = async () => {
+    await tomarLugar();
+    try {
+      const r = await firmado();
+      if (r.status !== 401) return r;
+      olvidarElToken();
+      return await firmado();
+    } finally {
+      soltarLugar();
+    }
+  };
 
-  olvidarElToken();
-  return pedir();
+  for (let n = 0; ; n++) {
+    const r = await pedir();
+    if (n >= REINTENTOS || !(await hayQueReintentar(r))) return r;
+    const espera = esperaParaReintentar(r, n);
+    if (espera === null) return r;
+    // Lo que no se va a leer se suelta, para no dejar la conexión colgada.
+    await r.body?.cancel().catch(() => undefined);
+    // Se espera **sin** ocupar lugar: el que está esperando no viaja.
+    await new Promise((listo) => setTimeout(listo, espera));
+  }
 }
 
 /**
@@ -162,6 +270,17 @@ async function aDrive(
  */
 const RECUERDO_MS = 2 * 60 * 1000;
 
+/**
+ * **Medio minuto para lo que se usa para autorizar.** Los datos de un archivo
+ * —sus carpetas madre— deciden si un cliente puede bajarlo (`permisos.ts`), y
+ * mover algo afuera, en Drive, no avisa. Con dos minutos, una carpeta pasada
+ * de un cliente a otro se le seguía sirviendo al de antes ese tanto. Además
+ * `olvidarDrive` limpia solo la memoria de esta instancia: en internet hay
+ * varias, y lo único que las pone de acuerdo es que lo recordado venza pronto.
+ * Los listados siguen en dos minutos: muestran, no autorizan.
+ */
+const RECUERDO_PARA_AUTORIZAR_MS = 30 * 1000;
+
 const recordado = new Map<string, { valor: Promise<unknown>; vence: number }>();
 
 /**
@@ -175,7 +294,11 @@ const recordado = new Map<string, { valor: Promise<unknown>; vence: number }>();
  * doce viajes igual, por cada nivel del árbol. Guardando la promesa, las once
  * que llegan después se cuelgan de la que ya está en el aire.
  */
-function conMemoria<T>(clave: string, traer: () => Promise<T>): Promise<T> {
+function conMemoria<T>(
+  clave: string,
+  traer: () => Promise<T>,
+  duracion = RECUERDO_MS
+): Promise<T> {
   const ahora = Date.now();
   const guardado = recordado.get(clave);
   if (guardado && guardado.vence > ahora) return guardado.valor as Promise<T>;
@@ -186,7 +309,7 @@ function conMemoria<T>(clave: string, traer: () => Promise<T>): Promise<T> {
     recordado.delete(clave);
     throw e;
   });
-  recordado.set(clave, { valor: pedido, vence: ahora + RECUERDO_MS });
+  recordado.set(clave, { valor: pedido, vence: ahora + duracion });
   barrerLoVencido(ahora);
   return pedido;
 }
@@ -196,11 +319,19 @@ function conMemoria<T>(clave: string, traer: () => Promise<T>): Promise<T> {
  *
  * Las claves son una por archivo de Drive visto, y sin esto el mapa solo
  * crecía: en el modo local, que es un proceso que queda prendido todo el día,
- * no lo vaciaba nada salvo mover o renombrar algo. Se barre de a poco, al
- * escribir, para no recorrer el mapa entero en cada pregunta.
+ * no lo vaciaba nada salvo mover o renombrar algo.
+ *
+ * **Como mucho una vez cada `CADA_CUANTO_BARRER_MS`.** Pasados los quinientos
+ * se barría en cada escritura: con el mapa lleno de cosas vigentes, cada
+ * pedido nuevo recorría el mapa entero para no sacar nada, y una pantalla con
+ * cientos de archivos pagaba cientos de recorridos.
  */
+const CADA_CUANTO_BARRER_MS = 30 * 1000;
+let proximoBarrido = 0;
+
 function barrerLoVencido(ahora: number): void {
-  if (recordado.size < 500) return;
+  if (recordado.size < 500 || ahora < proximoBarrido) return;
+  proximoBarrido = ahora + CADA_CUANTO_BARRER_MS;
   for (const [clave, guardado] of recordado) {
     if (guardado.vence <= ahora) recordado.delete(clave);
   }
@@ -405,7 +536,7 @@ export type MetadatosArchivo = {
 // Datos de un archivo puntual, incluidas las carpetas que lo contienen.
 // Los `parents` son lo que permite verificar que el pedido sea legítimo.
 export async function metadatosArchivo(fileId: string): Promise<MetadatosArchivo> {
-  return conMemoria(`archivo:${fileId}`, () => pedirMetadatos(fileId));
+  return conMemoria(`archivo:${fileId}`, () => pedirMetadatos(fileId), RECUERDO_PARA_AUTORIZAR_MS);
 }
 
 async function pedirMetadatos(fileId: string): Promise<MetadatosArchivo> {
@@ -419,8 +550,9 @@ async function pedirMetadatos(fileId: string): Promise<MetadatosArchivo> {
   if (!r.ok) {
     const error = new Error("Drive: " + (data.error?.message ?? "no encontré el archivo"));
     // El código viaja con el error: «no está» y «no contestó» piden cosas
-    // distintas a quien pregunta (ver `esQueNoEsta`).
-    (error as Error & { estado?: number }).estado = r.status;
+    // distintas a quien pregunta (ver `esQueNoEsta`). Y si el 403 es por
+    // límite, también: eso es «no contestó», no «no está».
+    Object.assign(error, { estado: r.status, porLimite: esPorLimite(data) });
     throw error;
   }
   return data;
@@ -434,7 +566,11 @@ async function pedirMetadatos(fileId: string): Promise<MetadatosArchivo> {
  * persona salía a buscar un archivo que nunca se había ido.
  */
 export function esQueNoEsta(error: unknown): boolean {
-  const estado = (error as { estado?: unknown })?.estado;
+  const { estado, porLimite } = (error ?? {}) as { estado?: unknown; porLimite?: unknown };
+  // **Un 403 por límite no es «no existe».** Es Google pidiendo que vayamos
+  // más despacio; tomarlo por «no está» escondía la pieza de la carpeta, como
+  // si alguien la hubiera borrado, justo en el momento de más carga.
+  if (porLimite === true) return false;
   return estado === 404 || estado === 403;
 }
 

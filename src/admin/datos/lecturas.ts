@@ -19,7 +19,12 @@
 
 import { contenidoDe, type Contenido, type Heredado } from "@/admin/datos/arbol";
 import { historiaDeMiCarpeta } from "@/admin/datos/carpetas";
-import { esClienteMioAunqueApagado, puedoAbrirLaCarpeta } from "@/admin/datos/clientes";
+import {
+  clienteSiPuedoAbrir,
+  esClienteMioAunqueApagado,
+  puedoAbrirLaCarpeta,
+  type Cliente,
+} from "@/admin/datos/clientes";
 import type { Seccion } from "@/dominio/roles";
 import type { PiezaConHistoria } from "@/admin/HistoriaDePiezas";
 import {
@@ -78,16 +83,18 @@ export async function historiaDeLaCarpeta(
   carpetaId: string,
   secciones: readonly Seccion[]
 ): Promise<Historia> {
+  // El cliente que sale de comprobar el permiso se pasa de mano: la historia
+  // lo necesita para las vueltas, y lo volvía a buscar dos veces más.
+  let cliente: Cliente | null;
   try {
-    if (!(await puedoAbrirLaCarpeta(carpetaId, secciones))) {
-      return { ok: false, motivo: "Esa carpeta no existe." };
-    }
+    cliente = await clienteSiPuedoAbrir(carpetaId, secciones);
+    if (!cliente) return { ok: false, motivo: "Esa carpeta no existe." };
   } catch {
     return { ok: false, motivo: NO_CONTESTO };
   }
 
   try {
-    const piezas = await historiaDeMiCarpeta(carpetaId);
+    const piezas = await historiaDeMiCarpeta(carpetaId, cliente);
     // Ya se comprobó arriba; si llega `null` es que la carpeta se fue entre
     // una pregunta y la otra.
     if (!piezas) return { ok: false, motivo: "Esa carpeta no existe." };

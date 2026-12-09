@@ -33,8 +33,28 @@ const HONDURA = 3;
 
 export async function estadisticasDe(clienteId: string): Promise<Estadisticas> {
   const piezas: Array<{ vueltas: number; estado: EstadoDePieza }> = [];
-  await juntar(clienteId, 0, piezas);
+  // **Las sueltas en la carpeta del cliente también son piezas.** Se bajaba
+  // solo por las subcarpetas, así que lo que la agencia deja en la raíz —el
+  // árbol, el tablero y el portal lo muestran— no existía para estos números.
+  await Promise.all([piezasDe(clienteId, piezas), juntar(clienteId, 0, piezas)]);
   return contar(piezas);
+}
+
+/** Las piezas de una carpeta, sin bajar. */
+async function piezasDe(
+  carpetaId: string,
+  salida: Array<{ vueltas: number; estado: EstadoDePieza }>
+): Promise<void> {
+  try {
+    const agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
+    const conArchivos = conSusArchivos(carpetaId, agrupadas);
+    const estados = await estadosDe(carpetaId, conArchivos);
+    agrupadas.forEach((pieza, i) => {
+      salida.push({ vueltas: pieza.versiones.length, estado: estados[conArchivos[i].id] });
+    });
+  } catch {
+    // Una carpeta ilegible no anula la cuenta de las demás.
+  }
 }
 
 async function juntar(
@@ -57,21 +77,7 @@ async function juntar(
   // varias ramas es seguro acá: `push` es sincrónico y no se entrelaza.
   await Promise.all(
     carpetas.map((carpeta) =>
-      Promise.all([
-        (async () => {
-          try {
-            const agrupadas = (await trabajosDeLaCarpeta(carpeta.id)).agrupadas;
-            const conArchivos = conSusArchivos(carpeta.id, agrupadas);
-            const estados = await estadosDe(carpeta.id, conArchivos);
-            agrupadas.forEach((pieza, i) => {
-              salida.push({ vueltas: pieza.versiones.length, estado: estados[conArchivos[i].id] });
-            });
-          } catch {
-            // Una carpeta ilegible no anula la cuenta de las demás.
-          }
-        })(),
-        juntar(carpeta.id, hondura + 1, salida),
-      ])
+      Promise.all([piezasDe(carpeta.id, salida), juntar(carpeta.id, hondura + 1, salida)])
     )
   );
 }

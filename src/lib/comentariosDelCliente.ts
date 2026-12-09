@@ -54,6 +54,7 @@ import { comoFirmaElEquipo } from "@/lib/equipo";
 import { comentariosDeArchivo, type ComentarioDeDrive } from "@/lib/google";
 import { anotar, cambiarPieza, type EstadoDePieza } from "@/lib/piezas";
 import { VUELTAS_POR_OMISION } from "@/dominio/vueltas";
+import { hastaLoEntregado } from "@/lib/versiones";
 
 /** Una pieza, con todos sus archivos: uno por vuelta. */
 export type PiezaConArchivos = {
@@ -108,19 +109,51 @@ export async function conLosComentariosDelCliente(
    * marcados», y eso gasta una vuelta: con el número equivocado, el cliente
    * se quedaba sin vueltas antes o después de lo acordado.
    */
-  vueltasDelCliente = VUELTAS_POR_OMISION
+  vueltasDelCliente = VUELTAS_POR_OMISION,
+  {
+    soloLoQuePuedeDevolver = false,
+  }: {
+    /**
+     * Leer solo lo que todavía puede convertirse en pedido.
+     *
+     * **Es para el portal, que no muestra lo «sin copiar».** Ahí se pedían los
+     * comentarios de cada vuelta de cada pieza —las aprobadas, las canceladas,
+     * las V3 que nadie entregó— en cada visita, para después descartar todo
+     * lo que no estaba del lado del cliente: `ponerAlDia` no escribe nada
+     * sobre esas. Gestión sí muestra lo que el cliente escribió con la pieza
+     * de nuestro lado, y por eso sigue leyendo todo.
+     */
+    soloLoQuePuedeDevolver?: boolean;
+  } = {}
 ): Promise<ConComentarios> {
   if (piezas.length === 0) return { estados, sinCopiar: {} };
+
+  const aLeer = soloLoQuePuedeDevolver
+    ? piezas.flatMap((p) => {
+        const foto = estados[p.id];
+        if (!foto || !puedeEscribirCambios(foto.estado, foto.enviada)) return [];
+        return [{ ...p, archivos: lasQuePuedeHaberMirado(p.archivos, foto) }];
+      })
+    : piezas;
+  // Nada que leer: ni siquiera hace falta saber cómo firma el equipo.
+  if (aLeer.length === 0) {
+    return { estados, sinCopiar: Object.fromEntries(piezas.map((p) => [p.id, []])) };
+  }
+  const leer = new Map(aLeer.map((p) => [p.id, p.archivos]));
 
   const [firmas, porPieza] = await Promise.all([
     firmasDelEquipo(),
     Promise.all(
       piezas.map(async (p): Promise<ComentarioDeDrive[] | null> => {
+        const archivosALeer = leer.get(p.id);
+        // Lo que no se lee no se toca: `null` deja la pieza como está.
+        if (!archivosALeer) return null;
         // Una pregunta por archivo. Son más que antes —una por vuelta en vez
         // de una por pieza— y es el precio de no perder lo que el cliente
-        // escribió sobre las versiones de antes. Salen todas juntas.
+        // escribió sobre las versiones de antes. Salen todas juntas; cuántas
+        // viajan a la vez lo limita `aDrive`.
         const porArchivo = await Promise.all(
-          p.archivos.map(async (a) => {
+          archivosALeer.map(async (a) => {
             const leidos = await comentariosDeArchivo(a.id);
             return leidos && leidos.map((c) => ({ ...c, version: a.version }));
           })
@@ -159,20 +192,19 @@ export async function conLosComentariosDelCliente(
         return;
       }
 
-      const ultima = archivos[archivos.length - 1]?.version;
       const delCliente = leidos.filter((c) => !esDelEquipo(c, firmas));
 
       // Se pregunta primero sobre la foto, para no ir a la base cuando no hay
       // nada que escribir, que es casi siempre.
       let final = foto;
-      if (ponerAlDia(foto, delCliente, ultima, vueltasDelCliente)) {
+      if (ponerAlDia(foto, delCliente, archivos, vueltasDelCliente)) {
         // **Y se escribe sobre lo que hay ahora, no sobre la foto.** La foto se
         // leyó antes de esperar a Drive, y escribir la pieza entera armada
         // encima de ella deshacía lo que otro guardó en el medio: una revisión
         // enviada, una aprobación, un cambio anotado. Lo leído de Drive es un
         // dato estable y vale como constante adentro de la transición.
         const r = await cambiarPieza<EstadoDePieza>(foto.carpetaId, id, (actual) => {
-          const nueva = ponerAlDia(actual, delCliente, ultima, vueltasDelCliente);
+          const nueva = ponerAlDia(actual, delCliente, archivos, vueltasDelCliente);
           return nueva ? { commit: nueva } : { abort: actual };
         });
         final = "pieza" in r ? r.pieza : r.abort;
@@ -188,6 +220,29 @@ export async function conLosComentariosDelCliente(
 }
 
 /**
+ * Las vueltas sobre las que el cliente pudo haber escrito: hasta la entregada.
+ *
+ * **Salvo que ya haya pedidos copiados de Drive**: ahí se leen todas. Un pedido
+ * copiado sigue a su comentario —si no aparece, se lo da por borrado y se saca
+ * de la lista—, y no se sabe de qué vuelta vino. Si vino de una V3 sin
+ * entregar —alguien con acceso a Drive escribe donde quiere— y esa vuelta no
+ * se leyera, el pedido desaparecería solo. Lo normal es no tener ninguno, y
+ * entonces lo de más arriba de la entregada no hace falta preguntarlo.
+ */
+function lasQuePuedeHaberMirado(
+  archivos: PiezaConArchivos["archivos"],
+  foto: EstadoDePieza
+): PiezaConArchivos["archivos"] {
+  if (foto.cambios.some((c) => vieneDeDrive(c.id))) return archivos;
+  const entregadas = hastaLoEntregado(
+    archivos.map((a) => ({ numero: a.version, archivo: a })),
+    { version: foto.versionEntregada, archivo: foto.archivoEntregado }
+  );
+  // La entregada ya no está y todo lo que queda es más nuevo: lo que hay.
+  return entregadas.length > 0 ? entregadas.map((v) => v.archivo) : archivos;
+}
+
+/**
  * La pieza con lo que el cliente escribió en Drive, o `null` si no cambia nada.
  *
  * No tiene efectos: corre adentro de `cambiarPieza`, que puede llamarla más de
@@ -197,7 +252,8 @@ function ponerAlDia(
   estado: EstadoDePieza,
   /** Los comentarios del cliente, ya sin los del equipo. */
   delCliente: ComentarioDeDrive[],
-  ultima: number | undefined,
+  /** Los archivos de la pieza, uno por vuelta. */
+  archivos: PiezaConArchivos["archivos"],
   /** Las que entran con este cliente: copiar un comentario puede gastar una. */
   vueltas: number
 ): EstadoDePieza | null {
@@ -206,6 +262,17 @@ function ponerAlDia(
   if (!puedeEscribirCambios(estado.estado, estado.enviada)) return null;
 
   const yaCopiados = new Set(estado.comentariosCopiados ?? []);
+
+  // **La última es la que se le entregó, no la más alta que hay en Drive.**
+  // Con la V3 subida y sin entregar, un comentario sobre la V2 —la que el
+  // cliente tiene delante— salía como «V2 · …», o sea marcado como escrito
+  // sobre una versión vieja, cuando es justo sobre la que se le pidió opinión.
+  const entregadas = hastaLoEntregado(
+    archivos.map((a) => ({ numero: a.version, archivo: a })),
+    { version: estado.versionEntregada, archivo: estado.archivoEntregado }
+  );
+  const ultima =
+    entregadas.length > 0 ? entregadas.at(-1)?.numero : archivos.at(-1)?.version;
 
   // **Lo ya copiado sigue al comentario mientras la vuelta esté abierta.**
   // Corregir en Drive lo que uno escribió es lo más común del mundo, y sin
@@ -261,7 +328,16 @@ function ponerAlDia(
   // llegara a la agencia.
   const quiereMarcar =
     cambios.length > 0 && (estado.estado === "entregada" || estado.estado === "en_revision");
-  const quiereSoltar = cambios.length === 0 && estado.estado === "cambios_marcados";
+  // **Soltar, solo si se fue algo que vino de Drive.** Una pieza en «cambios
+  // marcados» con la lista vacía es casi siempre el cliente que acaba de tocar
+  // «Pedir cambios» y está por escribir: soltarla acá la devolvía a «en
+  // revisión» por debajo, y la historia anotaba un «Desde un comentario en
+  // Drive» que nadie escribió. La pieza se suelta sola cuando lo que la marcaba
+  // era un comentario y lo borraron o lo resolvieron allá.
+  const quiereSoltar =
+    cambios.length === 0 &&
+    estado.estado === "cambios_marcados" &&
+    estado.cambios.some((c) => vieneDeDrive(c.id));
 
   // **Se mira aunque no haya nada nuevo.** Un pedido que se copió cuando la
   // pieza no tenía vueltas quedaba en la lista sin poder marcarla; cuando

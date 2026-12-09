@@ -7,7 +7,7 @@
 // empujaba hacia abajo lo que sí se usa seguido —quién lo lleva, cuántos días
 // tiene para revisar, si el portal está prendido—.
 
-import { startTransition, useActionState, useEffect } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import {
   cambiarCliente,
   cambiarVerEnDrive,
@@ -16,6 +16,7 @@ import {
   renovarLinkDeCliente,
 } from "@/app/(admin)/gestion/acciones";
 import { LinkParaCompartir } from "@/admin/LinkParaCompartir";
+import { Preguntar } from "@/admin/Preguntar";
 import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
 import type { ClienteEnGestion } from "@/admin/datos/carpetas";
@@ -44,6 +45,12 @@ export function ConfiguracionDeCliente({
     null
   );
   const apagado = !cliente.habilitado;
+  // **Lo que corta el acceso de alguien pregunta antes.** Cambiar el link y
+  // apagar el portal eran un toque: el link que el cliente tiene guardado
+  // dejaba de abrir —o el portal entero— por un clic que erró por un
+  // centímetro, y no hay forma de devolverle el link viejo.
+  const [porRenovar, setPorRenovar] = useState(false);
+  const [porApagar, setPorApagar] = useState(false);
 
   useEffect(() => {
     if (estado?.ok || estadoLink?.ok || estadoDrive?.ok || estadoTel?.ok || estadoVueltas?.ok) {
@@ -67,19 +74,32 @@ export function ConfiguracionDeCliente({
             token={cliente.token}
             etiqueta="Todo el cliente"
             alRenovar={
-              <form action={renovar} className="shrink-0">
-                <input type="hidden" name="clienteId" value={cliente.id} />
+              porRenovar ? (
+                <Preguntar
+                  pregunta="¿Cambiar el link?"
+                  si="Sí, cambiar"
+                  yendo={renovando}
+                  onSi={() => {
+                    const datos = new FormData();
+                    datos.set("clienteId", cliente.id);
+                    startTransition(() => renovar(datos));
+                    setPorRenovar(false);
+                  }}
+                  onNo={() => setPorRenovar(false)}
+                />
+              ) : (
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={() => setPorRenovar(true)}
                   disabled={renovando}
                   title="El link viejo deja de funcionar en el acto"
-                  className="px-2 py-1.5 text-micro font-extrabold uppercase tracking-wider
+                  className="shrink-0 px-2 py-1.5 text-micro font-extrabold uppercase tracking-wider
                              text-apagado underline underline-offset-2 transition-colors
                              hover:text-alerta disabled:opacity-40"
                 >
-                  Cambiar
+                  {renovando ? "…" : "Cambiar"}
                 </button>
-              </form>
+              )
             }
           />
         </Renglon>
@@ -183,12 +203,26 @@ export function ConfiguracionDeCliente({
       </Renglon>
 
       <Renglon titulo="Acceso al portal">
-        <Interruptor
-          encendido={!apagado}
-          deshabilitado={esperando}
-          onCambiar={(si) => poner(guardar, "habilitado", si)}
-          etiqueta="Acceso al portal"
-        />
+        {porApagar ? (
+          <Preguntar
+            pregunta="¿Apagar el portal de este cliente?"
+            si="Sí, apagar"
+            yendo={esperando}
+            onSi={() => {
+              poner(guardar, "habilitado", false);
+              setPorApagar(false);
+            }}
+            onNo={() => setPorApagar(false)}
+          />
+        ) : (
+          <Interruptor
+            encendido={!apagado}
+            deshabilitado={esperando}
+            // Prenderlo no corta nada: va directo. Apagarlo pregunta.
+            onCambiar={(si) => (si ? poner(guardar, "habilitado", true) : setPorApagar(true))}
+            etiqueta="Acceso al portal"
+          />
+        )}
       </Renglon>
 
       {[estado, estadoLink, estadoDrive, estadoTel]

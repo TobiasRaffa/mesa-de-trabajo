@@ -23,6 +23,12 @@
 // una prueba que recorre los `no(...)` del dominio y exige que cada uno esté
 // acá.
 
+import {
+  CAMBIO_ILEGIBLE,
+  DEMASIADOS_CAMBIOS,
+  PEDIDO_QUE_YA_NO_ESTA,
+} from "@/portal/cambiosDelCliente";
+
 /**
  * Casi todos los rechazos que el cliente puede ver son la misma historia: la
  * agencia tocó la pieza mientras él la tenía abierta —la reabrió, la canceló,
@@ -31,7 +37,35 @@
 const CAMBIO_MIENTRAS_MIRABA =
   "Esto cambió mientras lo tenías abierto. Actualizá la página y fijate cómo quedó.";
 
+/**
+ * Se aprobó algo distinto de lo que el cliente tenía en pantalla: el equipo
+ * entregó otra vuelta mientras él miraba la anterior. Aprobarla igual era
+ * aprobar una versión que nunca vio.
+ */
+export const VERSION_NUEVA = "Hay una versión nueva. Mirala antes de aprobar.";
+
+/**
+ * La galleta del portal dejó de valer: le cambiaron la clave al cliente, o la
+ * carpeta del link ya no es suya. Decía «No encontramos esa carpeta.», que es
+ * falso y no dice qué hacer.
+ */
+export const ACCESO_VENCIDO = "Tu acceso venció. Volvé a abrir el link.";
+
+/**
+ * Lo que ya está escrito para el cliente se dice tal cual. Están en la tabla
+ * para que no caigan en el texto de respaldo.
+ */
+const YA_ESCRITOS = [
+  VERSION_NUEVA,
+  ACCESO_VENCIDO,
+  PEDIDO_QUE_YA_NO_ESTA,
+  CAMBIO_ILEGIBLE,
+  DEMASIADOS_CAMBIOS,
+];
+
 const COMO_SE_LO_DECIMOS: Record<string, string> = {
+  ...Object.fromEntries(YA_ESCRITOS.map((t) => [t, t])),
+
   "La pieza está cancelada.":
     "Este trabajo quedó cancelado. Si no lo esperabas, escribinos.",
 
@@ -55,6 +89,7 @@ const COMO_SE_LO_DECIMOS: Record<string, string> = {
   // Estos dos no los ve el cliente —habilitar una revisión es de la agencia—
   // pero están por si alguna vez llegan: mejor una frase que un tecnicismo.
   "No hay ninguna revisión adicional pendiente de habilitar.": CAMBIO_MIENTRAS_MIRABA,
+  "No hay ninguna revisión adicional pendiente que rechazar.": CAMBIO_MIENTRAS_MIRABA,
   "La pieza no está esperando una revisión adicional que ya le corresponda.":
     CAMBIO_MIENTRAS_MIRABA,
   "Esa acción no existe.": CAMBIO_MIENTRAS_MIRABA,

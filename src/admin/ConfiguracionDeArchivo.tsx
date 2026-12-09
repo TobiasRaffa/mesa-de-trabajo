@@ -13,7 +13,11 @@ import { Entregar } from "@/admin/Entregar";
 import { Visibilidad } from "@/admin/Visibilidad";
 import { DiasDeRevision } from "@/admin/DiasDeRevision";
 import { Responsable } from "@/admin/Responsable";
-import { habilitarExtraDePieza } from "@/app/(admin)/gestion/acciones";
+import {
+  habilitarExtraDePieza,
+  rechazarExtraDePieza,
+} from "@/app/(admin)/gestion/acciones";
+import { Preguntar } from "@/admin/Preguntar";
 import { hayAlgoParaEntregar } from "@/dominio/pieza";
 import type { NodoArchivo } from "@/admin/datos/arbol";
 import type { DelEquipo } from "@/lib/equipo";
@@ -69,7 +73,8 @@ export function ConfiguracionDeArchivo({
       <Entregar
         carpetaId={carpetaId}
         carpeta={archivo.nombre}
-        cuantas={archivo.estado === "en_curso" ? 1 : 0}
+        // Lo que el cliente no ve no se le entrega (ver `esEntregable`).
+        cuantas={archivo.estado === "en_curso" && archivo.entregable ? 1 : 0}
         piezaId={archivo.id}
         dias={archivo.diasQueCorren}
         alEntregar={alGuardar}
@@ -152,16 +157,25 @@ function AccionesDeAgencia({
 }) {
   const [dicho, setDicho] = useState<string | null>(null);
   const [yendo, empezar] = useTransition();
+  /** Se tocó «No habilitar» y falta confirmar. */
+  const [porRechazar, setPorRechazar] = useState(false);
 
   const puedeReabrir = archivo.estado === "final";
   const esperaExtra = archivo.estado === "extra_pedida";
   if (!puedeReabrir && !esperaExtra) return null;
 
+  // **Con `catch`.** Un error adentro de la transición —la red, el servidor—
+  // iba a la página de error entera en vez de decirse acá.
   const hacer = (que: () => Promise<{ ok: boolean; motivo: string }>) =>
     empezar(async () => {
-      const r = await que();
-      setDicho(r.motivo);
-      if (r.ok) alGuardar();
+      try {
+        const r = await que();
+        setDicho(r.motivo);
+        setPorRechazar(false);
+        if (r.ok) alGuardar();
+      } catch {
+        setDicho("No se pudo. Probá de nuevo.");
+      }
     });
 
   return (
@@ -171,14 +185,35 @@ function AccionesDeAgencia({
       {esperaExtra ? (
         <>
           <p className="mt-1 text-menudo font-semibold text-espera">Pidió una revisión más</p>
-          <Boton
-            disabled={yendo}
-            onClick={() => hacer(() => habilitarExtraDePieza(carpetaId, archivo.id))}
-            tamano="chico"
-            className="mt-2"
-          >
-            {yendo ? "…" : "Otorgar revisión extra"}
-          </Boton>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Boton
+              disabled={yendo}
+              onClick={() => hacer(() => habilitarExtraDePieza(carpetaId, archivo.id))}
+              tamano="chico"
+            >
+              {yendo ? "…" : "Otorgar revisión extra"}
+            </Boton>
+            {/* La otra respuesta posible. Pregunta antes: le devuelve la
+                pieza al cliente sin la vuelta que pidió. */}
+            {porRechazar ? (
+              <Preguntar
+                pregunta="¿No habilitarla?"
+                si="Sí, no habilitar"
+                yendo={yendo}
+                onSi={() => hacer(() => rechazarExtraDePieza(carpetaId, archivo.id))}
+                onNo={() => setPorRechazar(false)}
+              />
+            ) : (
+              <Boton
+                variante="contorno"
+                tamano="chico"
+                disabled={yendo}
+                onClick={() => setPorRechazar(true)}
+              >
+                No habilitar
+              </Boton>
+            )}
+          </div>
         </>
       ) : (
         <div className="mt-2">

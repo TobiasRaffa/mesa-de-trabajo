@@ -7,6 +7,7 @@
 import { Suspense } from "react";
 import { EncabezadoDePagina, PANTALLA } from "@/admin/EncabezadoDePagina";
 import { panelDeUnCliente } from "@/admin/datos/carpetas";
+import { miCliente } from "@/admin/datos/clientes";
 import { contenidoDe, heredadoDelCliente, type Contenido } from "@/admin/datos/arbol";
 import { ArbolDeClientes } from "@/admin/ArbolDeClientes";
 import { ErrorDeDrive } from "@/admin/ErrorDeDrive";
@@ -16,6 +17,7 @@ import { equipoParaElegir } from "@/lib/equipo";
 import { comoMePresentoEnElChat } from "@/lib/sesion";
 import { estadisticasDe, type Estadisticas } from "@/admin/datos/estadisticas";
 import { BotonEnlace } from "@/ui/Boton";
+import { linkDelPortal } from "@/lib/direcciones";
 
 export const dynamic = "force-dynamic";
 
@@ -28,22 +30,30 @@ export default async function UnCliente({
   let contenido: Contenido;
   let equipo;
   let numeros: Promise<Estadisticas | null>;
+  // El equipo no es de ningún cliente: sale ya, sin esperar a nadie.
+  const delEquipo = equipoParaElegir();
+  delEquipo.catch(() => undefined);
   try {
-    // **Ese cliente y nada más.** Se pedía el panel entero —todos los
-    // clientes, con las subcarpetas de cada uno en Drive— para quedarse con
-    // uno. El cliente es lo que autoriza todo lo demás, así que va primero.
-    cliente = await panelDeUnCliente(clienteId);
-    if (!cliente) throw new Error("No encontre ese cliente.");
+    // **El cliente autoriza todo lo demás, así que va primero, y solo.** Es
+    // una lectura de su ficha: el renglón del panel —que lista sus carpetas
+    // en Drive— se esperaba entero antes de empezar a leer lo de adentro, y
+    // las dos cosas salen de Drive y no dependen una de la otra.
+    if (!(await miCliente(clienteId))) throw new Error("No encontre ese cliente.");
     // Los números salen ya, a la vez que lo demás, pero no se los espera: se
     // dibujan aparte cuando llegan. No pueden tirar abajo la pantalla: sin
     // ellos, se muestra igual.
     numeros = estadisticasDe(clienteId).catch(() => null);
-    [contenido, equipo] = await Promise.all([
+    [cliente, contenido, equipo] = await Promise.all([
+      // **Ese cliente y nada más.** Se pedía el panel entero —todos los
+      // clientes, con las subcarpetas de cada uno en Drive— para quedarse con
+      // uno.
+      panelDeUnCliente(clienteId),
       // Lo heredado del cliente sale a la vez que lo de adentro, en vez de
       // esperarlo para recién empezar: solo hace falta al armar los renglones.
       contenidoDe(clienteId, heredadoDelCliente(clienteId)),
-      equipoParaElegir(),
+      delEquipo,
     ]);
+    if (!cliente) throw new Error("No encontre ese cliente.");
   } catch (error) {
     return <ErrorDeDrive error={error} titulo="El cliente" />;
   }
@@ -73,7 +83,7 @@ export default async function UnCliente({
               */}
               <BotonEnlace
                 variante="principal"
-                href={`/t/${cliente.token}`}
+                href={linkDelPortal(`/t/${cliente.token}`)}
                 target="_blank"
                 rel="noreferrer noopener"
               >

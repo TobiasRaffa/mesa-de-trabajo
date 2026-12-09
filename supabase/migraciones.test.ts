@@ -66,9 +66,13 @@ describe("migraciones", () => {
 });
 
 describe("el script que sube los datos", () => {
-  const script = readFileSync(join(import.meta.dirname, "subir-datos.mjs"), "utf8");
+  // **`migrar.mjs`, que reemplazó a `subir-datos.mjs`.** El de antes leía las
+  // credenciales de donde estuvieran —`.env.local` apunta al Supabase de
+  // desarrollo—, se negaba si había una sola fila y su única salida pisaba
+  // todo. Las partes puras del nuevo se prueban en `migrar.test.ts`.
+  const script = readFileSync(join(import.meta.dirname, "migrar.mjs"), "utf8");
 
-  it("sabe cuáles son un solo documento y cuáles una colección", () => {
+  it("sabe cuáles son un solo documento y cuáles una colección", async () => {
     // **Es la diferencia entre migrar bien y migrar en silencio mal.**
     // `leidos.json` no es «muchos documentos con su identificador», es uno: su
     // objeto tiene adentro los dos lados. Subido como colección se parte en
@@ -88,13 +92,10 @@ describe("el script que sube los datos", () => {
       .sort();
     expect(enElCodigo.length, "No encontré ningún documento suelto.").toBeGreaterThan(0);
 
-    const enElScript = script.match(/const SUELTOS = new Set\(\[([^\]]*)\]\)/);
-    expect(enElScript, "El script ya no tiene la lista de documentos sueltos.").toBeTruthy();
-
-    const declarados = [...enElScript![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    const { SUELTOS } = await import("./migrar.mjs");
 
     expect(
-      declarados,
+      [...SUELTOS].sort(),
       "La lista del script no coincide con los `documento(...)` del código. " +
         "El que falte se va a subir partido en pedazos, y la aplicación no lo " +
         "va a encontrar."
@@ -104,6 +105,12 @@ describe("el script que sube los datos", () => {
   it("no escribe si no se lo piden", () => {
     // Un script de migración que escribe con solo llamarlo es el que un día se
     // corre por accidente encima de la base buena.
-    expect(script).toContain('process.argv.includes("--escribir")');
+    expect(script).toContain('argv.includes("--escribir")');
+  });
+
+  it("el script viejo ya no está", () => {
+    // Dos scripts para lo mismo es elegir el equivocado: el viejo sigue
+    // pareciendo bueno y pisa todo con un solo argumento.
+    expect(readdirSync(import.meta.dirname)).not.toContain("subir-datos.mjs");
   });
 });

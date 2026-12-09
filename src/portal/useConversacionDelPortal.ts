@@ -21,6 +21,7 @@
 // comparte la bandeja.
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { juntarMensajes } from "@/ui/Conversacion";
 import type { Mensaje } from "@/lib/conversaciones";
 import { escribirComoCliente } from "@/portal/acciones";
@@ -30,6 +31,51 @@ const claveDeLeido = (clienteId: string) => `mesa-de-trabajo:leido:${clienteId}`
 
 /** Cada cuánto se vuelve a preguntar, con el chat abierto. */
 const CADA = 6000;
+
+/**
+ * Cada cuánto se pregunta con el chat cerrado.
+ *
+ * **Con el chat cerrado se preguntaba una sola vez**, al abrir la pantalla: el
+ * equipo contestaba y el número del botón no subía nunca, así que el cliente
+ * no se enteraba de que le habían escrito salvo que abriera el chat por las
+ * dudas. Medio minuto es lo que tarda en importar, y no carga a nadie.
+ */
+const CADA_CERRADO = 45_000;
+
+/**
+ * Pregunta cada tanto, **salvo con la pestaña escondida**: nadie mira el
+ * número de un botón en una pestaña de atrás, y es la mayoría del tiempo de un
+ * link que quedó abierto. Devuelve cómo pararlo.
+ */
+export function sondear(
+  traer: () => void,
+  cada: number,
+  escondida: () => boolean = () =>
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+): () => void {
+  const reloj = setInterval(() => {
+    if (!escondida()) traer();
+  }, cada);
+  return () => clearInterval(reloj);
+}
+
+/**
+ * Anota en este navegador que se leyó hasta el último de estos mensajes, y
+ * devuelve hasta dónde quedó. **Nunca para atrás**: lo anotado antes es el
+ * piso.
+ */
+export function anotarLeido(clienteId: string, mensajes: Mensaje[], previo: string): string {
+  let piso = previo;
+  try {
+    const guardado = localStorage.getItem(claveDeLeido(clienteId)) ?? "";
+    if (guardado > piso) piso = guardado;
+  } catch {}
+  const hasta = leidoAlAbrir(mensajes, piso);
+  try {
+    localStorage.setItem(claveDeLeido(clienteId), hasta);
+  } catch {}
+  return hasta;
+}
 
 /**
  * Hasta cuándo quedó leído el chat al abrirlo: **la hora del último mensaje
@@ -59,7 +105,7 @@ export type ConversacionDelPortal = {
   enviando: boolean;
   /** `true` si salió. Si no, el motivo queda en `error`. */
   enviar: (texto: string) => Promise<boolean>;
-  /** Qué falló al mandar, dicho para el cliente. */
+  /** Qué falló al mandar o al leer, dicho para el cliente. */
   error: string | null;
   /** Todavía no volvió la primera lectura: un hilo vacío todavía no es vacío. */
   cargando: boolean;
@@ -71,6 +117,7 @@ export function useConversacionDelPortal(
   /** La carpeta desde la que se escribe: es lo que ve la agencia al recibirlo. */
   carpetaId: string
 ): ConversacionDelPortal {
+  const router = useRouter();
   const [abierta, setAbierta] = useState(false);
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   /**
@@ -90,11 +137,21 @@ export function useConversacionDelPortal(
   // mensaje no salía, el campo seguía con lo escrito y el cliente creía que lo
   // había mandado.
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Qué falló al leer.
+   *
+   * **Un error de lectura no es un hilo vacío.** Se tragaba entero y la
+   * ventana dibujaba «Todavía no hablaron por acá.»: el cliente leía que no
+   * había nada y cerraba, con una respuesta del equipo esperándolo. Gestión ya
+   * lo hacía así (`ChatDeCliente`). Se borra con la próxima lectura buena.
+   */
+  const [noSePudoLeer, setNoSePudoLeer] = useState<string | null>(null);
   const [sinLeerAlAbrir, setSinLeerAlAbrir] = useState(0);
   const [leyoUnaVez, setLeyoUnaVez] = useState(false);
 
-  // Se pregunta al abrir la pantalla y cada tanto mientras el chat está
-  // abierto, que es cuando importa enterarse rápido de lo que dijo el otro.
+  // Se pregunta al abrir la pantalla, seguido mientras el chat está abierto
+  // —que es cuando importa enterarse rápido de lo que dijo el otro— y cada
+  // tanto con el chat cerrado, para que el número del botón suba solo.
   useEffect(() => {
     let vivo = true;
 
@@ -103,28 +160,37 @@ export function useConversacionDelPortal(
         const r = await fetch(`/api/conversacion/${clienteId}${entera ? "?entera=si" : ""}`, {
           cache: "no-store",
         });
-        if (!r.ok) return;
+        if (!vivo) return;
+        if (!r.ok) {
+          setNoSePudoLeer("No pudimos leer la conversación.");
+          return;
+        }
         const llegado = (await r.json()) as { mensajes: Mensaje[]; hayAnteriores?: boolean };
         // Si la pantalla ya se desmontó, guardar sería escribir en el aire.
-        if (vivo) {
-          // Se junta con lo que había, no se reemplaza: ver `juntarMensajes`.
-          setMensajes((previos) => juntarMensajes(previos, llegado.mensajes));
-          setHayAnteriores(llegado.hayAnteriores === true);
+        if (!vivo) return;
+        // Se junta con lo que había, no se reemplaza: ver `juntarMensajes`.
+        setMensajes((previos) => juntarMensajes(previos, llegado.mensajes));
+        setHayAnteriores(llegado.hayAnteriores === true);
+        setNoSePudoLeer(null);
+        // **Lo que llega con el chat abierto se está leyendo.** Sin esto, lo que
+        // el equipo contestaba mientras el cliente miraba volvía a contar como
+        // sin leer apenas cerraba la ventana.
+        if (abierta) {
+          const hasta = anotarLeido(clienteId, llegado.mensajes, "");
+          setLeidoHasta((previo) => (hasta > previo ? hasta : previo));
         }
       } catch {
-        // Sin conexión no se rompe nada: se sigue viendo lo último que llegó.
+        if (vivo) setNoSePudoLeer("No pudimos leer la conversación.");
       } finally {
         if (vivo) setLeyoUnaVez(true);
       }
     }
 
     traer();
-    // Con el chat cerrado, el número del botón se actualiza al abrirlo y alcanza.
-    if (!abierta) return;
-    const reloj = setInterval(traer, CADA);
+    const parar = sondear(traer, abierta ? CADA : CADA_CERRADO);
     return () => {
       vivo = false;
-      clearInterval(reloj);
+      parar();
     };
   }, [clienteId, abierta, entera]);
 
@@ -148,11 +214,14 @@ export function useConversacionDelPortal(
     // y la pantalla ya no sabría dónde empezaba lo nuevo.
     setSinLeerAlAbrir(sinLeer);
     setAbierta(true);
-    const hasta = leidoAlAbrir(mensajes, leidoHasta);
-    setLeidoHasta(hasta);
-    try {
-      localStorage.setItem(claveDeLeido(clienteId), hasta);
-    } catch {}
+    setLeidoHasta(anotarLeido(clienteId, mensajes, leidoHasta));
+  }
+
+  /** Cerrar también es haber leído lo que estaba en pantalla. */
+  function cerrar() {
+    setAbierta(false);
+    setError(null);
+    setLeidoHasta(anotarLeido(clienteId, mensajes, leidoHasta));
   }
 
   /**
@@ -171,6 +240,8 @@ export function useConversacionDelPortal(
         return true;
       }
       setError(r.motivo);
+      // Sin acceso, la pantalla se vuelve a pedir: aparece la puerta.
+      if (r.sinAcceso) router.refresh();
       return false;
     } catch {
       setError("No pudimos mandar el mensaje. Probá de nuevo.");
@@ -200,16 +271,13 @@ export function useConversacionDelPortal(
   return {
     abierta,
     abrir,
-    cerrar: () => {
-      setAbierta(false);
-      setError(null);
-    },
+    cerrar,
     mensajes,
     sinLeer,
     sinLeerAlAbrir,
     enviando,
     enviar,
-    error,
+    error: error ?? noSePudoLeer,
     cargando: !leyoUnaVez,
     anteriores: { hay: hayAnteriores, trayendo: trayendoAnteriores, onTraer: verLoAnterior },
   };

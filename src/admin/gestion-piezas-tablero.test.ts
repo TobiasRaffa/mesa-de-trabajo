@@ -5,10 +5,22 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { piezasDeLaCarpeta, subcarpetasDe, recordarSiHaceFalta } = vi.hoisted(() => ({
+const { piezasDeLaCarpeta, subcarpetasDe, recordarSiHaceFalta, despues } = vi.hoisted(() => ({
   piezasDeLaCarpeta: vi.fn(),
   subcarpetasDe: vi.fn(),
   recordarSiHaceFalta: vi.fn(async () => null),
+  /**
+   * `after` de Next. Fuera de un pedido lanza, como el de verdad; con una
+   * cola puesta, junta lo que le pasan para correrlo cuando la prueba diga.
+   */
+  despues: { cola: null as Array<() => unknown> | null },
+}));
+
+vi.mock("next/server", () => ({
+  after: (tarea: () => unknown) => {
+    if (!despues.cola) throw new Error("`after` was called outside a request scope.");
+    despues.cola.push(tarea);
+  },
 }));
 
 vi.mock("@/lib/almacen", async () => (await import("@/lib/almacen/enMemoria")).memoriaDePruebas);
@@ -56,6 +68,7 @@ const archivo = (id: string, name: string) => ({
 beforeEach(() => {
   memoriaDePruebas.vaciar();
   recordarSiHaceFalta.mockClear();
+  despues.cola = null;
   subcarpetasDe.mockImplementation(async (id: string) =>
     id === "cli" ? [{ id: CARPETA, name: "Banners" }] : []
   );
@@ -123,5 +136,99 @@ describe("lo entregado se cuenta una sola vez", () => {
     // Entregada, la carpeta se vació de trabajo y no va al tablero. Trabada en
     // «Aprobado», aparecía con una terminada para siempre.
     expect(carpetas.find((c) => c.carpetaId === CARPETA)).toBeUndefined();
+  });
+});
+
+describe("lo que el cliente no ve", () => {
+  it("no cuenta como sin entregar", async () => {
+    // Un `.ai` de trabajo no llega nunca al portal: contado, la carpeta se
+    // quedaba en «sin entregar» para siempre.
+    piezasDeLaCarpeta.mockResolvedValue([
+      archivo("J", "logo.jpg"),
+      { ...archivo("I", "logo-trabajo.ai"), mimeType: "application/postscript" },
+    ]);
+
+    const { carpetas } = await elTablero();
+
+    expect(carpetas[0].sinEntregar).toBe(1);
+  });
+
+  it("no se le recuerda el plazo de una pieza escondida", async () => {
+    piezasDeLaCarpeta.mockResolvedValue([archivo("A", "stickers.jpg")]);
+    memoriaDePruebas.ver("ajustes")["A"] = { visible: false, vista: "lista" };
+    piezas[`${CARPETA}::stickers.jpg`] = ficha({
+      estado: "entregada",
+      entregadaEl: "2026-09-01T12:00:00Z",
+      versionEntregada: 1,
+      archivos: ["A"],
+    });
+
+    await elTablero();
+
+    expect(recordarSiHaceFalta).not.toHaveBeenCalled();
+  });
+});
+
+describe("«lo mío» también es una pieza suelta", () => {
+  it("la carpeta dice quién lleva alguna pieza de adentro", async () => {
+    // El árbol deja asignar un archivo a otra persona; el filtro miraba solo
+    // quién lleva la carpeta.
+    const { ponerResponsable } = await import("@/lib/responsables");
+    piezasDeLaCarpeta.mockResolvedValue([archivo("A", "stickers.jpg"), archivo("B", "banner.jpg")]);
+    await ponerResponsable(CARPETA, "nari", []);
+    await ponerResponsable(`${CARPETA}::banner.jpg`, "delfi", []);
+
+    const { carpetas } = await elTablero();
+
+    expect(carpetas[0].responsableQueCorre).toBe("nari");
+    expect(carpetas[0].responsablesDePiezas).toEqual(["delfi"]);
+  });
+});
+
+describe("los recordatorios salen después de dibujar", () => {
+  // Cada uno puede ser un correo, y la pantalla esperaba al servidor de correo
+  // antes de mostrar nada.
+  it("con un pedido de Next, el tablero responde sin esperarlos", async () => {
+    despues.cola = [];
+    piezasDeLaCarpeta.mockResolvedValue([archivo("A", "stickers.jpg")]);
+    piezas[`${CARPETA}::stickers.jpg`] = ficha({
+      estado: "entregada",
+      entregadaEl: new Date().toISOString(),
+      versionEntregada: 1,
+      archivos: ["A"],
+    });
+
+    await elTablero();
+    expect(recordarSiHaceFalta, "Se mandaron adentro del render").not.toHaveBeenCalled();
+
+    await Promise.all(despues.cola.map((t) => t()));
+    expect(recordarSiHaceFalta).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("lo que Drive no contestó se dice", () => {
+  it("una carpeta de adentro que falla deja el tablero, marcado incompleto", async () => {
+    piezasDeLaCarpeta.mockResolvedValue([archivo("A", "stickers.jpg")]);
+    subcarpetasDe.mockImplementation(async (id: string) => {
+      if (id === "cli") return [{ id: CARPETA, name: "Banners" }];
+      throw new Error("Drive no contestó");
+    });
+
+    const tablero = await elTablero();
+
+    expect(tablero.carpetas.map((c) => c.carpetaId)).toEqual([CARPETA]);
+    expect(tablero.incompleto, "Se perdía la rama callado").toBe(true);
+  });
+
+  it("un cliente que falla entero, también", async () => {
+    subcarpetasDe.mockRejectedValue(new Error("Drive no contestó"));
+    const tablero = await elTablero();
+    expect(tablero.carpetas).toEqual([]);
+    expect(tablero.incompleto).toBe(true);
+  });
+
+  it("con todo leído, no dice nada", async () => {
+    piezasDeLaCarpeta.mockResolvedValue([archivo("A", "stickers.jpg")]);
+    expect((await elTablero()).incompleto).toBeUndefined();
   });
 });

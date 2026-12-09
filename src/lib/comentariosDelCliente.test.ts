@@ -562,6 +562,39 @@ describe("un pedido copiado de Drive viaja con «Enviar revisión»", () => {
     expect(base.get(ID)?.estado).toBe("en_revision");
     expect(base.get(ID)?.cambios).toEqual([]);
   });
+
+  // Es el cliente que acaba de tocar «Pedir cambios» y está por escribir: la
+  // pieza volvía a «en revisión» por debajo y la historia anotaba un «Desde un
+  // comentario en Drive» que nadie escribió.
+  it("marcada sin pedidos y sin nada de Drive, no se toca", async () => {
+    conDrive();
+
+    await conLosComentariosDelCliente(LA_PIEZA, {
+      [ID]: pieza({ estado: "cambios_marcados", cambios: [] }),
+    });
+
+    expect(base.get(ID)?.estado).toBe("cambios_marcados");
+    expect(base.get(ID)?.historia).toEqual([]);
+    expect(cambiarPieza).not.toHaveBeenCalled();
+  });
+});
+
+describe("la versión vieja es la de antes de la entregada, no de la más alta en Drive", () => {
+  // Con la V3 subida y sin entregar, lo escrito sobre la V2 —la que el cliente
+  // tiene delante— salía como «V2 · …», marcado como de una versión vieja.
+  it("un comentario sobre la entregada va sin el número adelante", async () => {
+    vi.mocked(comentariosDeArchivo).mockImplementation(async (id) =>
+      id === "archivo2" ? [comentario({ id: "sobre-v2", texto: "más chico" })] : []
+    );
+
+    const { estados } = await conLosComentariosDelCliente(CON_TRES_VUELTAS, {
+      "carpeta::logo.pdf": pieza({ versionEntregada: 2, archivoEntregado: "archivo2" }),
+    });
+
+    expect(estados["carpeta::logo.pdf"].cambios).toEqual([
+      { id: "drive:sobre-v2", texto: "más chico" },
+    ]);
+  });
 });
 
 describe("la escritura no pisa lo que otro guardó mientras Drive contestaba", () => {
@@ -668,5 +701,83 @@ describe("un comentario resuelto y vuelto a abrir en Drive", () => {
     conDrive(comentario({ id: "c1" }));
     const { estados } = await conLosComentariosDelCliente(LA_PIEZA, { [ID]: base.get(ID)! });
     expect(estados[ID].cambios).toEqual([]);
+  });
+});
+
+describe("en el portal, solo lo que todavía puede volverse un pedido", () => {
+  // El portal pedía los comentarios de cada vuelta de cada pieza —aprobadas,
+  // canceladas, la V3 sin entregar— en cada visita, para después descartar
+  // todo lo que no estaba del lado del cliente.
+  const SOLO = { soloLoQuePuedeDevolver: true };
+  const leidos = () => vi.mocked(comentariosDeArchivo).mock.calls.map(([id]) => id).sort();
+
+  it("de una aprobada o una cancelada no se pide nada", async () => {
+    conDrive(comentario({ id: "c1" }));
+    for (const estado of ["final", "cancelada", "en_curso", "extra_pedida"] as const) {
+      vi.mocked(comentariosDeArchivo).mockClear();
+      const r = await conLosComentariosDelCliente(
+        LA_PIEZA,
+        { "carpeta::logo.pdf": pieza({ estado }) },
+        undefined,
+        undefined,
+        SOLO
+      );
+      expect(leidos(), estado).toEqual([]);
+      expect(r.estados["carpeta::logo.pdf"].estado).toBe(estado);
+    }
+  });
+
+  it("de una ya enviada tampoco: lo escrito quedó firme", async () => {
+    await conLosComentariosDelCliente(
+      LA_PIEZA,
+      { "carpeta::logo.pdf": pieza({ estado: "cambios_marcados", enviada: true }) },
+      undefined,
+      undefined,
+      SOLO
+    );
+    expect(leidos()).toEqual([]);
+  });
+
+  it("de una entregada, solo las vueltas hasta la entregada", async () => {
+    // Un comentario por archivo, como en Drive.
+    vi.mocked(comentariosDeArchivo).mockImplementation(async (id) => [comentario({ id: `c-${id}` })]);
+    const r = await conLosComentariosDelCliente(
+      CON_TRES_VUELTAS,
+      { "carpeta::logo.pdf": pieza({ versionEntregada: 2 }) },
+      undefined,
+      undefined,
+      SOLO
+    );
+    expect(leidos()).toEqual(["archivo1", "archivo2"]);
+    // Y lo que encontró lo copia igual que siempre.
+    expect(r.estados["carpeta::logo.pdf"].comentariosCopiados).toEqual(["c-archivo1", "c-archivo2"]);
+  });
+
+  // Un pedido copiado sigue a su comentario, y no se sabe de qué vuelta vino:
+  // sin leer la V3, uno escrito ahí se daría por borrado.
+  it("con pedidos ya copiados de Drive, lee todas, para no darlos por borrados", async () => {
+    conDrive(comentario({ id: "c9" }));
+    await conLosComentariosDelCliente(
+      CON_TRES_VUELTAS,
+      {
+        "carpeta::logo.pdf": pieza({
+          estado: "cambios_marcados",
+          versionEntregada: 2,
+          cambios: [{ id: "drive:c9", texto: "cambiar el verde" }],
+          comentariosCopiados: ["c9"],
+        }),
+      },
+      undefined,
+      undefined,
+      SOLO
+    );
+    expect(leidos()).toEqual(["archivo1", "archivo2", "archivo3"]);
+  });
+
+  it("gestión, sin la opción, sigue leyendo todo", async () => {
+    await conLosComentariosDelCliente(CON_TRES_VUELTAS, {
+      "carpeta::logo.pdf": pieza({ estado: "final", versionEntregada: 2 }),
+    });
+    expect(leidos()).toEqual(["archivo1", "archivo2", "archivo3"]);
   });
 });

@@ -21,9 +21,10 @@ const SUB: Record<string, Array<{ id: string; name: string }>> = {
   fin: [],
 };
 
-// Cuántas piezas tiene cada carpeta. La raíz no cuenta sus propios archivos:
-// la cuenta es de las subcarpetas de trabajo, como en producción.
-const PIEZAS: Record<string, number> = { A: 2, B: 1, A1: 1 };
+// Cuántas piezas tiene cada carpeta. **La raíz cuenta las suyas**: son las
+// piezas sueltas en la carpeta del cliente, que el árbol, el tablero y el
+// portal muestran. Antes no entraban en la cuenta.
+const PIEZAS: Record<string, number> = { raiz: 1, A: 2, B: 1, A1: 1 };
 
 vi.mock("@/lib/google", () => ({
   subcarpetasDe: vi.fn(async (id: string) => SUB[id] ?? []),
@@ -56,10 +57,10 @@ beforeEach(() => vi.clearAllMocks());
 describe("juntar en paralelo", () => {
   it("cuenta las piezas de todo el árbol, incluida la subcarpeta honda", async () => {
     const numeros = await estadisticasDe("raiz");
-    // A(2) + B(1) + A1(1) = 4. Si A1 no se recorriera, daría 3; si «Entregas
-    // Finales» contara, daría más.
-    expect(numeros.piezas).toBe(4);
-    expect(numeros.enJuego).toBe(4);
+    // raíz(1) + A(2) + B(1) + A1(1) = 5. Sin la suelta de la raíz, daría 4;
+    // si A1 no se recorriera, 4; si «Entregas Finales» contara, más.
+    expect(numeros.piezas).toBe(5);
+    expect(numeros.enJuego).toBe(5);
   });
 
   it("no baja a las carpetas reservadas", async () => {
@@ -67,6 +68,6 @@ describe("juntar en paralelo", () => {
     await estadisticasDe("raiz");
     const visitadas = vi.mocked(trabajosDeLaCarpeta).mock.calls.map((c) => c[0]);
     expect(visitadas).not.toContain("fin");
-    expect(new Set(visitadas)).toEqual(new Set(["A", "B", "A1"]));
+    expect(new Set(visitadas)).toEqual(new Set(["raiz", "A", "B", "A1"]));
   });
 });

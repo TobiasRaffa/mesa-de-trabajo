@@ -66,6 +66,11 @@ export type Evento =
   /** Una administradora habilita esa revisión. Suma una ronda. */
   | { tipo: "habilitar_extra" }
   /**
+   * La agencia decide no habilitarla. La pieza vuelve a esperar al cliente,
+   * que sigue pudiendo aprobarla o volver a pedir.
+   */
+  | { tipo: "rechazar_extra" }
+  /**
    * Se ampliaron las vueltas incluidas y la pieza, que esperaba una revisión
    * adicional, vuelve a tener una incluida: deja de esperar a la agencia.
    */
@@ -379,10 +384,16 @@ export function aplicar(pieza: Pieza, evento: Evento): Resultado {
       // mientras la ronda siga abierta: nada salió todavía hacia la agencia,
       // así que cambiar de opinión no rompe nada. Si no se pudiera, el cliente
       // quedaría atrapado por un clic.
+      //
+      // **También mientras espera la revisión adicional.** Pedirla no es una
+      // condición para aprobar: el cliente que pidió una vuelta más y después
+      // decidió que así está bien quedaba sin salida hasta que la agencia
+      // contestara —y si no contestaba, para siempre—.
       if (
         pieza.estado !== "entregada" &&
         pieza.estado !== "en_revision" &&
-        pieza.estado !== "cambios_marcados"
+        pieza.estado !== "cambios_marcados" &&
+        pieza.estado !== "extra_pedida"
       ) {
         return no("Solo se puede aprobar una pieza que esté en revisión.");
       }
@@ -428,6 +439,16 @@ export function aplicar(pieza: Pieza, evento: Evento): Resultado {
       if (quedanRondas(pieza)) return si({ ...pieza, estado: "en_revision" });
       // Vuelve a revisión con una ronda más disponible. El cliente recibe aviso.
       return si({ ...pieza, estado: "en_revision", rondasExtra: pieza.rondasExtra + 1 });
+
+    case "rechazar_extra":
+      if (pieza.estado !== "extra_pedida") {
+        return no("No hay ninguna revisión adicional pendiente que rechazar.");
+      }
+      // **Sin esto, `extra_pedida` era un callejón sin salida**: la única
+      // puerta era habilitar. Si la agencia decide que no corresponde otra
+      // vuelta, la pieza vuelve a manos del cliente tal como estaba —sin
+      // ronda nueva— para que la apruebe o hable con la agencia.
+      return si({ ...pieza, estado: "en_revision" });
 
     case "vueltas_ampliadas":
       if (pieza.estado !== "extra_pedida" || !quedanRondas(pieza)) {

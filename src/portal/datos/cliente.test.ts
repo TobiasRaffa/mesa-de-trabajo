@@ -38,7 +38,9 @@ vi.mock("@/lib/clientes", () => ({
   })),
 }));
 vi.mock("@/lib/piezas", () => ({
-  destrabarExtras: vi.fn(async () => 0),
+  // Sin nada que destrabar, devuelve lo que recibió: es lo que hace el de
+  // verdad cuando ninguna pieza espera una revisión adicional.
+  destrabarLasQueYaPueden: vi.fn(async (_c: string, estados: unknown) => estados),
   piezasDeLaCarpeta: vi.fn(),
   archivosAnotadosDe: vi.fn(async () => ({})),
   estadosDe: vi.fn(),
@@ -80,6 +82,7 @@ vi.mock("@/lib/ajustes", async (original) => ({
 import { datosDeCarpeta, subcarpetasDe } from "@/lib/google";
 import {
   archivosAnotadosDe,
+  destrabarLasQueYaPueden,
   estadosDe,
   piezasDeLaCarpeta,
   type EstadoDePieza,
@@ -783,5 +786,53 @@ describe("el link de una carpeta no se come a su hermana del mismo nombre", () =
 
     const portal = await portalDelCliente(RAIZ, "A");
     expect(portal.carpetas.map((c) => c.id)).toEqual(["A"]);
+  });
+});
+
+describe("lo que Drive no contestó se dice", () => {
+  it("una subcarpeta que falla no tumba el portal, pero queda marcado incompleto", async () => {
+    driveCon(
+      {
+        [RAIZ]: [
+          { id: "bien", name: "Logos" },
+          { id: "mal", name: "Banners" },
+        ],
+      },
+      { bien: ["a.jpeg"] }
+    );
+    const deVerdad = vi.mocked(subcarpetasDe).getMockImplementation()!;
+    vi.mocked(subcarpetasDe).mockImplementation(async (id: string) => {
+      if (id === "mal") throw new Error("Drive no contestó");
+      return deVerdad(id);
+    });
+
+    const portal = await portalDelCliente(RAIZ);
+
+    expect(nombres(portal.carpetas)).toEqual(["Logos"]);
+    expect(portal.incompleto, "Se perdía la rama callado").toBe(true);
+  });
+
+  it("con todo leído, no dice nada", async () => {
+    driveCon({ [RAIZ]: [{ id: "bien", name: "Logos" }] }, { bien: ["a.jpeg"] });
+    expect((await portalDelCliente(RAIZ)).incompleto).toBeUndefined();
+  });
+});
+
+describe("destrabar lo que esperaba una revisión adicional", () => {
+  // Antes se recorrían las trabadas de todas las cuentas en cada visita, antes
+  // de mostrar nada. Ahora, solo lo que cada carpeta de este cliente ya leyó.
+  it("se pregunta por carpeta, con lo que esa carpeta leyó", async () => {
+    driveCon(
+      { [RAIZ]: [{ id: "logos", name: "Logos" }] },
+      { logos: ["a.jpeg"], [RAIZ]: ["suelto.jpeg"] }
+    );
+
+    await portalDelCliente(RAIZ);
+
+    const llamadas = vi.mocked(destrabarLasQueYaPueden).mock.calls;
+    expect(llamadas.map(([carpeta]) => carpeta).sort()).toEqual([RAIZ, "logos"].sort());
+    for (const [carpeta, estados] of llamadas) {
+      expect(Object.keys(estados).every((id) => id.startsWith(`${carpeta}::`))).toBe(true);
+    }
   });
 });

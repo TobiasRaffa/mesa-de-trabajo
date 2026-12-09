@@ -47,3 +47,32 @@ describe("un error al guardar no borra lo que se escribió", () => {
     expect(formularioCon(html, "telefono")).not.toContain("action=");
   });
 });
+
+describe("cambiar el link pregunta antes", () => {
+  // Era un formulario con un solo botón: un toque y el link que el cliente
+  // tiene guardado dejaba de abrir. Ahora el primer toque solo pregunta.
+  it("«Cambiar» no manda nada: es un botón que abre la pregunta", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConfiguracionDeCliente, {
+        cliente: {
+          id: "c1",
+          nombre: "Café",
+          token: "abc",
+          habilitado: true,
+          telefono: "",
+          responsable: null,
+          dias: undefined,
+          verEnDrive: false,
+        } as never,
+        equipo: [],
+        alGuardar: () => {},
+      })
+    );
+
+    const boton = html.slice(html.lastIndexOf("<button", html.indexOf(">Cambiar<")));
+    expect(boton.slice(0, boton.indexOf(">"))).toContain('type="button"');
+    // Ningún formulario lleva el cliente para renovar: se manda recién al
+    // confirmar.
+    expect(html).not.toMatch(/<form[^>]*>\s*<input type="hidden" name="clienteId"[^>]*>\s*<button[^>]*>Cambiar/);
+  });
+});

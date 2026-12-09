@@ -68,9 +68,13 @@ export function ChatDeCliente({
   /**
    * Si se pidió ver lo de antes.
    *
-   * Una vez pedido, **también se pregunta entero cada vez**: si no, la vuelta
-   * siguiente del reloj traería solo el hilo vivo y le borraría de la pantalla
-   * lo que acababa de traer.
+   * **El reloj sigue preguntando solo por el hilo vivo.** Se preguntaba entero
+   * cada vez —con el miedo de que la vuelta siguiente le borrara de la
+   * pantalla lo que acababa de traer—, y eso era bajar años de charla cada
+   * seis segundos. No hace falta: lo que llega se junta con lo que hay por
+   * identificador (`juntarMensajes`), así que lo viejo ya traído se queda, y
+   * lo nuevo siempre llega por el hilo vivo. Esto queda para no volver a
+   * ofrecer «ver lo anterior» cuando ya se vio.
    */
   const [entera, setEntera] = useState(false);
   const [hayAnteriores, setHayAnteriores] = useState(false);
@@ -88,12 +92,13 @@ export function ChatDeCliente({
         // del cliente, y la agencia está del otro lado del mostrador. Y por
         // una ruta y no por una acción: las acciones van de a una, y con el
         // reloj andando mandar un mensaje esperaba a que volviera la pregunta.
-        const r = await leerChat(clienteId, entera);
+        const r = await leerChat(clienteId, false);
         if (!vivo) return;
         if (r.ok) {
           // Se junta con lo que había, no se reemplaza: ver `juntarMensajes`.
           setMensajes((previos) => juntarMensajes(previos, r.mensajes));
-          setHayAnteriores(r.hayAnteriores);
+          // Lo anterior ya se trajo: el hilo vivo dice que hay, pero ya está.
+          setHayAnteriores(entera ? false : r.hayAnteriores);
           setNoSePudoLeer(null);
         } else {
           // **Un error de lectura no es un hilo vacío.** Se tragaba entero y
@@ -110,13 +115,28 @@ export function ChatDeCliente({
     }
 
     traer();
-    // Abrirlo es leerlo. Se marca una sola vez por apertura.
-    marcarChatLeido(clienteId).then(() => vivo && setLeidos(true));
+    // Abrirlo es leerlo. Se marca una sola vez por apertura. Si no se pudo
+    // marcar, el número sigue contando: es lo que de verdad dice el servidor.
+    marcarChatLeido(clienteId)
+      .then(() => vivo && setLeidos(true))
+      .catch(() => undefined);
 
-    const cada = setInterval(traer, 6000);
+    // **Con la pestaña escondida no se pregunta**, como en el portal: una
+    // pestaña de gestión abierta en el fondo todo el día eran diez preguntas
+    // por minuto que nadie miraba. Al volver a la pestaña se pregunta en el
+    // acto, para no mostrar lo de hace un rato hasta la próxima vuelta.
+    const escondida = () => document.visibilityState === "hidden";
+    const cada = setInterval(() => {
+      if (!escondida()) traer();
+    }, 6000);
+    const alVolver = () => {
+      if (!escondida()) traer();
+    };
+    document.addEventListener("visibilitychange", alVolver);
     return () => {
       vivo = false;
       clearInterval(cada);
+      document.removeEventListener("visibilitychange", alVolver);
     };
   }, [abierto, clienteId, entera]);
 
@@ -132,6 +152,10 @@ export function ChatDeCliente({
       } else {
         setNoSePudoLeer(r.motivo);
       }
+    } catch {
+      // Sin esto, una red cortada dejaba un rechazo suelto y el botón volvía a
+      // estar como antes sin decir nada.
+      setNoSePudoLeer("No pude traer lo anterior.");
     } finally {
       setTrayendo(false);
     }
@@ -176,6 +200,14 @@ export function ChatDeCliente({
   function cerrar() {
     setAbierto(false);
     setLeidos(false);
+    // **Cerrar también es leer, y recién ahí se ponen al día los números.**
+    // Lo que el cliente escribió con la ventana abierta ya se vio, y quedaba
+    // contando como nuevo porque solo se marcaba al abrir. Y los contadores
+    // del resto de la pantalla —la barra, el renglón— se piden una vez acá:
+    // mandar y abrir volvían a dibujar gestión entera con Drive cada vez.
+    marcarChatLeido(clienteId)
+      .catch(() => undefined)
+      .finally(() => router.refresh());
     // **La dirección no se queda con `?abrir=` puesto.** Quedaba pegada, así
     // que recargar o volver atrás reabría la conversación que se acababa de
     // cerrar, y el link quedaba inservible para compartir la pantalla.

@@ -162,9 +162,10 @@ describe("una pieza de punta a punta", () => {
     expect(vista.driveFileId).toBe("f-v1");
 
     expect((await portal.moverPieza(CARPETA, PIEZA, { tipo: "abrir" })).ok).toBe(true);
-    const escrito = await portal.guardarCambiosDePieza(CARPETA, PIEZA, [
-      { id: "c1", texto: "El logo más grande" },
-    ]);
+    const escrito = await portal.guardarCambiosDePieza(CARPETA, PIEZA, {
+      agregar: "El logo más grande",
+      id: "c1",
+    });
     expect(escrito.ok).toBe(true);
 
     // Mientras escribe, el equipo sube algo que todavía no le entregó: el
@@ -239,7 +240,7 @@ describe("una pieza de punta a punta", () => {
     drive.subir(CARPETA, "f-v1", "stickers.jpg");
     await gestion.entregarCarpeta(CARPETA);
     await portal.moverPieza(CARPETA, PIEZA, { tipo: "abrir" });
-    await portal.guardarCambiosDePieza(CARPETA, PIEZA, [{ id: "c1", texto: "Otro color" }]);
+    await portal.guardarCambiosDePieza(CARPETA, PIEZA, { agregar: "Otro color", id: "c1" });
     await portal.enviarRevision(CARPETA);
 
     // Entregar la tanda sin haber subido nada nuevo: no se le manda nada.

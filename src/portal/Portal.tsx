@@ -19,7 +19,8 @@
 // segura de que un día no coincidan.
 
 import { CALENDARIO_ACTIVO } from "@/dominio/agencia";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { esperaAlCliente, type Evento, type Pieza } from "@/dominio/pieza";
 import { Ampliada, type Lamina } from "@/ui/Ampliada";
 import { Boton, BotonEnlace } from "@/ui/Boton";
@@ -38,7 +39,9 @@ import {
   guardarCambiosDePieza,
   moverPieza,
   type PiezaParaElCliente,
+  type Rechazo,
 } from "@/portal/acciones";
+import type { OperacionDeCambio } from "@/portal/cambiosDelCliente";
 import { pasoActual, Seguimiento } from "@/ui/Seguimiento";
 import { Ventana } from "@/ui/Ventana";
 import { plazoEnPalabras, situacionDelPlazo } from "@/lib/fechas";
@@ -73,6 +76,18 @@ function nuevoId(): string {
     // Navegadores viejos, o la página servida sin https en una red local.
     return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   }
+}
+
+/** Un renglón: Drive no contestó todo, y lo que falta puede aparecer al recargar. */
+function DriveIncompleto({ className = "mb-5" }: { className?: string }) {
+  return (
+    <p
+      role="status"
+      className={`${className} border-l-4 border-espera-borde bg-espera-tenue px-5 py-3 text-normal font-semibold text-espera`}
+    >
+      Drive no contestó todo: puede faltar algo. Recargá en un rato.
+    </p>
+  );
 }
 
 export function Portal({ datos }: { datos: PortalDeCliente }) {
@@ -114,6 +129,7 @@ export function Portal({ datos }: { datos: PortalDeCliente }) {
             Cuando el equipo te entregue algo, lo vas a ver acá. Si esperabas
             ver algo, escribinos por donde nos venís hablando.
           </p>
+          {datos.incompleto && <DriveIncompleto className="mt-5" />}
         </div>
       </div>
     );
@@ -166,14 +182,20 @@ function Revision({
    * La firma es de contenido y no de identidad: React arma un arreglo nuevo en
    * cada dibujo, así que comparar por referencia se dispararía siempre.
    */
+  //
+  // **Lleva el texto de los cambios y el archivo, no solo cuántos.** Con la
+  // cuenta sola, un pedido corregido en Drive o una vuelta nueva entregada
+  // tenían la misma firma que antes y la pantalla se quedaba con la foto vieja.
   const firma = JSON.stringify(
     carpeta.piezas.map((p) => [
       p.id,
       p.estado,
       p.ronda,
+      p.rondasExtra,
       p.enviada,
       p.publicaEl?.getTime() ?? 0,
-      p.cambios.length,
+      p.driveFileId,
+      p.cambios.map((c) => [c.id, c.texto]),
     ])
   );
 
@@ -196,6 +218,7 @@ function Revision({
   function abrirPieza(id: string) {
     setFirmaGuardada(firmaDe(datos.cliente.id));
     setAbierta(id);
+    setRechazo(null);
   }
   const [ampliada, setAmpliada] = useState<Lamina[] | null>(null);
   const [confirmando, setConfirmando] = useState<null | { soloEsta?: string }>(null);
@@ -212,11 +235,24 @@ function Revision({
    */
   const chat = useConversacionDelPortal(datos.cliente.id, carpeta.id);
 
-  /** Lo que el servidor rechazó de la última acción sobre una pieza. */
-  const [rechazo, setRechazo] = useState<string | null>(null);
+  /**
+   * Lo que el servidor rechazó de la última acción, **y sobre qué pieza**.
+   *
+   * Era un texto solo para toda la pantalla: el rechazo de la pieza A seguía
+   * ahí al pasar a la B, como si fuera de la B. Ahora se muestra en la pieza
+   * de la que habla, y se borra al cambiar de pieza. `null` en `piezaId` es
+   * de la carpeta entera (enviar todo).
+   */
+  const [rechazo, setRechazo] = useState<{ piezaId: string | null; motivo: string } | null>(
+    null
+  );
+  /** Lo que salió bien. Se borra con la acción siguiente: no es de ella. */
   const [aviso, setAviso] = useState<string | null>(null);
-  /** Qué pieza está esperando al servidor. Bloquea el doble clic. */
-  const [ocupada, setOcupada] = useState<string | null>(null);
+  /**
+   * Qué está esperando al servidor: sobre qué pieza y qué cosa. Bloquea el
+   * doble clic, y dice qué botón tiene que decir que está trabajando.
+   */
+  const [ocupada, setOcupada] = useState<{ id: string; que: string } | null>(null);
 
   /**
    * Si ya hay algo en camino, ahora mismo.
@@ -232,6 +268,50 @@ function Revision({
    */
   const enCamino = useRef(false);
 
+  const router = useRouter();
+
+  /**
+   * Pide la pantalla de nuevo al servidor, sin esperarla.
+   *
+   * **Lo hecho no llegaba a lo que vino con la página.** Cada acción
+   * actualizaba esta carpeta en el estado local, pero lo que trajo el
+   * servidor al abrir el link seguía siendo la foto de entonces: al pasar a
+   * otra carpeta y volver —la `key` arma la revisión de cero, desde esa
+   * foto— lo aprobado reaparecía pendiente, y el número de la barra no bajaba
+   * nunca. Con la página pedida otra vez, el efecto de la firma vuelve a
+   * sembrar desde lo que de verdad quedó guardado.
+   *
+   * Desde la pantalla y no con `refresh()` adentro de la acción: así la
+   * acción contesta apenas guarda, y el portal entero —que lee Drive carpeta
+   * por carpeta— se vuelve a armar de fondo, sin dejar el botón en
+   * «Aprobando…» mientras tanto. También después de un rechazo: casi siempre
+   * es que la pantalla estaba vieja, y si la galleta venció, la página
+   * pedida de nuevo es la puerta.
+   */
+  function actualizar() {
+    startTransition(() => router.refresh());
+  }
+
+  /** Arranca una acción, si no hay otra en camino. */
+  function empezar(id: string, que: string): boolean {
+    if (enCamino.current) return false;
+    enCamino.current = true;
+    setOcupada({ id, que });
+    setAviso(null);
+    return true;
+  }
+
+  function terminar() {
+    enCamino.current = false;
+    setOcupada(null);
+    actualizar();
+  }
+
+  /** Lo que el servidor dijo que no. */
+  function rechazar(piezaId: string | null, r: Rechazo | string) {
+    setRechazo({ piezaId, motivo: typeof r === "string" ? r : r.motivo });
+  }
+
   /** Reemplaza una pieza con lo que devolvió el servidor. */
   function refrescar(id: string, estado: PiezaParaElCliente) {
     setPiezas((antes) => antes.map((p) => (p.id === id ? { ...p, ...estado } : p)));
@@ -245,50 +325,59 @@ function Revision({
    * muestra lo que de verdad quedó, no lo que esperábamos que quedara.
    */
   async function mover(id: string, evento: Evento) {
-    if (enCamino.current) return;
-    enCamino.current = true;
-    setOcupada(id);
+    // **Aprobar dice qué archivo tenía delante.** Si el equipo entregó otra
+    // vuelta mientras el cliente miraba esta, el servidor no aprueba una que
+    // no vio.
+    const loQueVe =
+      evento.tipo === "aprobar"
+        ? { archivo: piezas.find((p) => p.id === id)?.driveFileId }
+        : undefined;
+    if (!empezar(id, evento.tipo)) return;
     try {
-      const r = await moverPieza(carpeta.id, id, evento);
+      const r = await moverPieza(carpeta.id, id, evento, loQueVe);
       if (r.ok) {
         setRechazo(null);
         refrescar(id, r.pieza);
       } else {
-        setRechazo(r.motivo);
+        rechazar(id, r);
       }
     } catch {
-      setRechazo("No pudimos guardar eso. Probá de nuevo.");
+      rechazar(id, "No pudimos guardar eso. Probá de nuevo.");
     } finally {
-      enCamino.current = false;
-      setOcupada(null);
+      terminar();
     }
   }
 
-  async function cambiosDe(id: string, siguientes: Cambio[]) {
-    if (enCamino.current) return;
-    enCamino.current = true;
-    setOcupada(id);
+  /**
+   * Agrega, corrige o borra un pedido. Contesta si quedó guardado.
+   *
+   * **Contesta, y no se calla.** Si había otra acción en camino se descartaba
+   * en silencio, y si el servidor decía que no, quien llamaba no se enteraba:
+   * el campo ya se había vaciado y «Enviar revisión» abría la confirmación
+   * igual, sin el pedido que se acababa de escribir.
+   */
+  async function cambiosDe(id: string, operacion: OperacionDeCambio): Promise<boolean> {
+    if (!empezar(id, "cambios")) return false;
     try {
-      const r = await guardarCambiosDePieza(carpeta.id, id, siguientes);
+      const r = await guardarCambiosDePieza(carpeta.id, id, operacion);
       if (r.ok) {
         setRechazo(null);
         refrescar(id, r.pieza);
-      } else {
-        setRechazo(r.motivo);
+        return true;
       }
+      rechazar(id, r);
+      return false;
     } catch {
-      setRechazo("No pudimos guardar los cambios. Probá de nuevo.");
+      rechazar(id, "No pudimos guardar los cambios. Probá de nuevo.");
+      return false;
     } finally {
-      enCamino.current = false;
-      setOcupada(null);
+      terminar();
     }
   }
 
   async function enviar(soloEsta?: string) {
     setConfirmando(null);
-    if (enCamino.current) return;
-    enCamino.current = true;
-    setOcupada(soloEsta ?? "todas");
+    if (!empezar(soloEsta ?? "todas", "enviar")) return;
     try {
       const r = await enviarRevision(carpeta.id, soloEsta);
       if (r.ok) {
@@ -307,13 +396,12 @@ function Revision({
               : "Enviamos la revisión al equipo."
         );
       } else {
-        setRechazo(r.motivo);
+        rechazar(soloEsta ?? null, r);
       }
     } catch {
-      setRechazo("No pudimos enviar la revisión. Probá de nuevo.");
+      rechazar(soloEsta ?? null, "No pudimos enviar la revisión. Probá de nuevo.");
     } finally {
-      enCamino.current = false;
-      setOcupada(null);
+      terminar();
     }
   }
 
@@ -359,8 +447,12 @@ function Revision({
    * de la carpeta, el cartel de «para revisar» y el semáforo del plazo podían
    * contestar distinto.
    */
+  //
+  // **La de ahora se cuenta sobre lo que hay en pantalla.** Se contaba sobre lo
+  // que trajo la página, así que aprobar una pieza no bajaba el número de su
+  // propia carpeta hasta recargar.
   function pendientesDe(c: CarpetaDeTrabajo): number {
-    return c.piezas.filter(esperaAlCliente).length;
+    return (c.id === carpeta.id ? piezas : c.piezas).filter(esperaAlCliente).length;
   }
 
   // **En qué cancha está cada pieza, dicho con todas las letras.** La
@@ -592,6 +684,9 @@ function Revision({
         className="order-2 min-w-0 flex-1 px-5 py-8 sm:px-8
                    lg:col-start-2 lg:row-span-2 lg:row-start-1"
       >
+        {/* Si Drive no contestó alguna carpeta, se dice: callado, el cliente
+            veía menos trabajo del que hay como si no existiera. */}
+        {datos.incompleto && <DriveIncompleto />}
         {/* **Se anuncian.** Eran dos párrafos pelados: quien usa un lector de
             pantalla tocaba «Enviar revisión», la ventana se cerraba y no se
             enteraba de que había salido. El mismo mensaje adentro de
@@ -604,12 +699,13 @@ function Revision({
             {aviso}
           </p>
         )}
-        {rechazo && (
+        {/* Acá van los de la carpeta entera; los de una pieza, en su ventana. */}
+        {rechazo && rechazo.piezaId === null && (
           <p
             role="alert"
             className="mb-5 border-l-4 border-espera-borde bg-espera-tenue px-5 py-4 text-normal font-semibold text-espera"
           >
-            {rechazo}
+            {rechazo.motivo}
           </p>
         )}
 
@@ -975,15 +1071,22 @@ function Revision({
           // comparador abierto sobre una pieza que ya no era la que se miraba.
           key={piezaAbierta.id}
           pieza={piezaAbierta}
-          // Para que los botones digan que están trabajando. Es la misma marca
-          // que ya frenaba el doble toque; lo que faltaba era que se viera.
-          enCamino={ocupada === piezaAbierta.id}
+          // **Con cualquier cosa en camino, no se puede tocar nada.** Se
+          // apagaban solo los botones de la pieza ocupada: mientras se guardaba
+          // un pedido, «Enviar revisión» seguía encendido y salía sin él.
+          enCamino={ocupada !== null}
+          // Y qué se está haciendo con esta, para que su botón lo diga.
+          haciendo={ocupada?.id === piezaAbierta.id ? ocupada.que : null}
           posicion={{ actual: abiertaIndice + 1, total: piezas.length }}
           onIr={(paso) => {
             const siguiente = (abiertaIndice + paso + piezas.length) % piezas.length;
             setAbierta(piezas[siguiente].id);
+            setRechazo(null);
           }}
-          onCerrar={() => setAbierta(null)}
+          onCerrar={() => {
+            setAbierta(null);
+            setRechazo(null);
+          }}
           // **La firma se pregunta una vez por navegador.** Si ya está
           // guardada, `RevisarPieza` la manda en el evento y se aprueba de
           // una: la segunda ventana venía con el nombre ya puesto y un botón
@@ -996,22 +1099,15 @@ function Revision({
               ? setAprobando(piezaAbierta.id)
               : mover(piezaAbierta.id, evento)
           }
-          rechazo={rechazo}
+          rechazo={rechazo?.piezaId === piezaAbierta.id ? rechazo.motivo : null}
+          // **Se manda qué se hizo, no la lista entera.** La lista que tiene la
+          // pantalla es una foto: guardarla tal cual borraba los pedidos que
+          // entraron desde Drive mientras el cliente escribía.
           onAgregarCambio={(texto) =>
-            cambiosDe(piezaAbierta.id, [...piezaAbierta.cambios, { id: nuevoId(), texto }])
+            cambiosDe(piezaAbierta.id, { agregar: texto, id: nuevoId() })
           }
-          onEditarCambio={(id, texto) =>
-            cambiosDe(
-              piezaAbierta.id,
-              piezaAbierta.cambios.map((c) => (c.id === id ? { ...c, texto } : c))
-            )
-          }
-          onBorrarCambio={(id) =>
-            cambiosDe(
-              piezaAbierta.id,
-              piezaAbierta.cambios.filter((c) => c.id !== id)
-            )
-          }
+          onEditarCambio={(id, texto) => cambiosDe(piezaAbierta.id, { editar: id, texto })}
+          onBorrarCambio={(id) => cambiosDe(piezaAbierta.id, { borrar: id })}
           onEnviarEsta={() => setConfirmando({ soloEsta: piezaAbierta.id })}
           onAmpliar={setAmpliada}
         />

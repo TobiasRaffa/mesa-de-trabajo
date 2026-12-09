@@ -94,3 +94,28 @@ describe("si Drive no contesta", () => {
     await expect(puedoAbrirLaCarpeta("un-trabajo", ["clientes"])).rejects.toThrow();
   });
 });
+
+describe("el cliente sale de comprobar el permiso", () => {
+  // La ventana del tablero averiguaba el cliente de la misma carpeta tres
+  // veces seguidas: para el permiso, para la historia y adentro de la historia.
+  it("`clienteSiPuedoAbrir` devuelve el cliente, o nada, con la misma regla", async () => {
+    const { clienteSiPuedoAbrir } = await import("@/admin/datos/clientes");
+    await expect(clienteSiPuedoAbrir("un-trabajo", ["clientes"])).resolves.toMatchObject({
+      id: "cafe",
+    });
+    await expect(clienteSiPuedoAbrir("la-de-facturas", ["clientes"])).resolves.toBeNull();
+    await expect(clienteSiPuedoAbrir("ajena", ["clientes", "facturas"])).resolves.toBeNull();
+  });
+
+  it("`laSeccionLaAbre`, con el cliente ya sabido, no lo vuelve a buscar", async () => {
+    const { laSeccionLaAbre } = await import("@/admin/datos/clientes");
+    const { clienteDeCarpetaOFalla } = await import("@/lib/carpetas");
+    vi.mocked(clienteDeCarpetaOFalla).mockClear();
+    const cliente = { ...CLIENTE, habilitado: true } as never;
+
+    await expect(laSeccionLaAbre("la-de-facturas", cliente, ["facturas"])).resolves.toBe(true);
+    await expect(laSeccionLaAbre("la-de-facturas", cliente, ["tablero"])).resolves.toBe(false);
+    await expect(laSeccionLaAbre("un-trabajo", cliente, ["tablero"])).resolves.toBe(true);
+    expect(clienteDeCarpetaOFalla).not.toHaveBeenCalled();
+  });
+});

@@ -16,6 +16,7 @@
 
 import { useState } from "react";
 import type { CarpetaEnElTablero } from "@/admin/datos/tablero";
+import type { DelEquipo } from "@/lib/equipo";
 
 export type Filtros = {
   /**
@@ -63,9 +64,20 @@ export function alAbrir(carpetas: CarpetaEnElTablero[], yo: string | null): Filt
   return filtrar(carpetas, conFiltro).length > 0 ? conFiltro : SIN_FILTROS;
 }
 
+/**
+ * Si esta persona lleva algo de esta carpeta: la carpeta entera, o alguna
+ * pieza de adentro puesta a su nombre.
+ *
+ * **La pieza también cuenta.** El árbol deja asignar un archivo suelto a otra
+ * persona, y mirando solo la carpeta, quien tenía una pieza en la carpeta de
+ * otro no la encontraba en «lo mío».
+ */
+const lleva = (c: CarpetaEnElTablero, quien: string) =>
+  c.responsableQueCorre === quien || (c.responsablesDePiezas ?? []).includes(quien);
+
 /** Si esta carpeta, ella sola, pasa los filtros. */
 function pasa(c: CarpetaEnElTablero, f: Filtros): boolean {
-  if (f.quien !== null && c.responsableQueCorre !== f.quien) return false;
+  if (f.quien !== null && !lleva(c, f.quien)) return false;
   if (f.visible !== null && c.visible !== f.visible) return false;
   if (f.soloVencidos && !c.vencida) return false;
   if (f.soloSinLeer && c.sinLeer === 0) return false;
@@ -198,6 +210,7 @@ export function FiltrosDelTablero({
   onCambiar,
   cuantos,
   yo,
+  equipo,
 }: {
   /** Todos, sin filtrar: de acá salen los nombres que se ofrecen. */
   carpetas: CarpetaEnElTablero[];
@@ -207,6 +220,8 @@ export function FiltrosDelTablero({
   cuantos: number;
   /** Quién está mirando, para poder decirle «lo mío» y no su nombre. */
   yo: string | null;
+  /** Para nombrar a quien lleva solo una pieza suelta. */
+  equipo?: DelEquipo[];
 }) {
   // Solo los que de verdad llevan algo: ofrecer a todo el equipo incluiría
   // nombres que nunca van a devolver nada.
@@ -216,12 +231,19 @@ export function FiltrosDelTablero({
   const todas = todasLasDelArbol(carpetas);
   // Identificador y nombre juntos: el filtro va por identificador y el
   // desplegable tiene que mostrar el nombre.
+  //
+  // **Y quien lleva solo una pieza suelta, también.** Si no, «lo mío» no se
+  // ofrecía a quien no lleva ninguna carpeta entera. Su nombre sale del equipo.
+  const nombreEnElEquipo = new Map((equipo ?? []).map((p) => [p.id, p.nombre]));
   const quienes = [
-    ...new Map(
-      todas
+    ...new Map([
+      ...todas
+        .flatMap((c) => c.responsablesDePiezas ?? [])
+        .map((id) => [id, nombreEnElEquipo.get(id) ?? "sin nombre"] as const),
+      ...todas
         .filter((c) => c.responsableQueCorre !== null)
-        .map((c) => [c.responsableQueCorre as string, c.asignadaA ?? "sin nombre"] as const)
-    ),
+        .map((c) => [c.responsableQueCorre as string, c.asignadaA ?? "sin nombre"] as const),
+    ]),
   ].sort(([, a], [, b]) => a.localeCompare(b, "es"));
 
   // **«Lo mío» primero, y con ese nombre.** Buscarse en una lista alfabética

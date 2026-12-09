@@ -22,12 +22,13 @@ import {
 } from "@/dominio/pieza";
 import { conSusArchivos, hastaLoEntregado } from "@/lib/versiones";
 import { comoFirmaElCliente, enPalabrasLoRevisado } from "@/dominio/historia";
-import { idDeDrive, vieneDeDrive } from "@/dominio/comentarios";
 import { entradaDe } from "@/lib/acceso";
+import { escondidosEntre } from "@/lib/ajustes";
 import { cadenaHasta } from "@/lib/permisos";
 import { avisar } from "@/lib/avisar";
 import type { ClaseDeAviso } from "@/lib/avisos";
 import { clienteDeCarpeta, esCarpetaDelCliente } from "@/lib/carpetas";
+import type { Cliente } from "@/lib/clientes";
 import { datosDeCarpeta } from "@/lib/google";
 import {
   agregarMensaje,
@@ -46,7 +47,9 @@ import {
   type Hito,
 } from "@/lib/piezas";
 import { trabajosDeLaCarpeta } from "@/lib/trabajos";
-import { comoSeLoDecimos } from "@/portal/comoSeLoDecimos";
+import { ACCESO_VENCIDO, comoSeLoDecimos, VERSION_NUEVA } from "@/portal/comoSeLoDecimos";
+import { aplicarOperacion, type OperacionDeCambio } from "@/portal/cambiosDelCliente";
+import { archivoALaVista } from "@/portal/vueltaALaVista";
 import { vueltasQueCorren } from "@/dominio/vueltas";
 
 /** Quién figura en la historia. Cuando existan los usuarios, sale de la sesión. */
@@ -72,18 +75,27 @@ const CLIENTE = "Cliente";
  * Una acción de servidor es un endpoint público: que el navegador no dibuje el
  * botón no impide que alguien haga el pedido igual.
  *
- * Devuelve `null` en los tres casos —carpeta que no existe, carpeta de otro,
- * nadie autenticado— y quien llama contesta lo mismo para los tres. Distinguir
- * le diría a quien prueba si acertó a medias.
+ * Carpeta que no existe y carpeta de otro contestan lo mismo: distinguir le
+ * diría a quien prueba si acertó a medias.
+ *
+ * **Sin galleta que valga se dice otra cosa**, y se pregunta primero para que
+ * decirlo no cuente nada de la carpeta. Contestaba «No encontramos esa
+ * carpeta.» también cuando a la galleta se le había vencido la clave —se la
+ * cambiaron al cliente, o se renovó el link—: el cliente tenía la carpeta
+ * delante, tocaba un botón y le decían que no existía. Con `sinAcceso` la
+ * pantalla sabe que tiene que volver a pedir la clave.
  */
-async function quienEntro(carpetaId: string) {
-  const cliente = await clienteDeCarpeta(carpetaId);
-  if (!cliente) return null;
-
+async function quienEntro(carpetaId: string): Promise<
+  | { ok: true; cliente: Cliente; nombreDeLaCarpeta: string }
+  | { ok: false; motivo: string; sinAcceso?: true }
+> {
   // La galleta la firma el servidor y dice «este navegador acertó la clave de
   // este link». No se puede fabricar sin la llave del servidor.
   const entrada = await entradaDe(await cookies());
-  if (!entrada || entrada.cliente.id !== cliente.id) return null;
+  if (!entrada) return { ok: false, motivo: ACCESO_VENCIDO, sinAcceso: true };
+
+  const cliente = await clienteDeCarpeta(carpetaId);
+  if (!cliente || entrada.cliente.id !== cliente.id) return NO_ESTA;
 
   // Entró por el link de una carpeta sola: solo esa carpeta, y lo que cuelgue
   // de ella. Con el identificador de otra carpeta del mismo cliente, no.
@@ -98,16 +110,18 @@ async function quienEntro(carpetaId: string) {
       if (alcanza) break;
       alcanza = (await cadenaHasta(carpetaId, suya)).length > 0;
     }
-    if (!alcanza) return null;
+    if (!alcanza) return NO_ESTA;
   }
 
   try {
     const carpeta = await datosDeCarpeta(carpetaId);
-    return { cliente, nombreDeLaCarpeta: carpeta.name };
+    return { ok: true, cliente, nombreDeLaCarpeta: carpeta.name };
   } catch {
-    return { cliente, nombreDeLaCarpeta: "una carpeta" };
+    return { ok: true, cliente, nombreDeLaCarpeta: "una carpeta" };
   }
 }
+
+const NO_ESTA = { ok: false as const, motivo: "No encontramos esa carpeta." };
 
 /**
  * Qué puede hacer el cliente desde su portal, y qué queda anotado de cada cosa.
@@ -169,17 +183,19 @@ function paraElCliente(p: EstadoDePieza): PiezaParaElCliente {
   };
 }
 
-export type RespuestaDePieza =
-  | { ok: true; pieza: PiezaParaElCliente }
-  | { ok: false; motivo: string };
+/**
+ * Lo que vuelve cuando no se pudo. `sinAcceso` es «la galleta ya no vale»: la
+ * pantalla se vuelve a dibujar y aparece la puerta para poner la clave.
+ */
+export type Rechazo = { ok: false; motivo: string; sinAcceso?: true };
+
+export type RespuestaDePieza = { ok: true; pieza: PiezaParaElCliente } | Rechazo;
 
 export type RespuestaDeCarpeta =
   | { ok: true; cuantas: number; piezas: Record<string, PiezaParaElCliente> }
-  | { ok: false; motivo: string };
+  | Rechazo;
 
-export type RespuestaDeChat =
-  | { ok: true; mensajes: Mensaje[] }
-  | { ok: false; motivo: string };
+export type RespuestaDeChat = { ok: true; mensajes: Mensaje[] } | Rechazo;
 
 /**
  * Comprueba que la pieza sea de esa carpeta, de verdad.
@@ -187,25 +203,42 @@ export type RespuestaDeChat =
  * Una pieza que ya se mudó a «Entregas finales» sigue siendo de su carpeta de
  * origen aunque Drive ya no la liste ahí: por eso se acepta también cuando el
  * estado guardado dice que salió de ahí.
+ *
+ * **Una pieza con algún archivo escondido no es del cliente**, aunque sepa su
+ * identificador. El portal no se la muestra —es la regla de
+ * `portalDelCliente`—, pero las acciones no la miraban: con un pedido a mano se
+ * aprobaba o se le pedían cambios a algo que la agencia todavía no quería que
+ * viera, y al equipo le llegaba el aviso.
+ *
+ * Devuelve también las vueltas tal como están en Drive: aprobar las necesita
+ * para saber qué archivo tenía delante el cliente.
  */
 async function piezaDeLaCarpeta(
   carpetaId: string,
   piezaId: string
-): Promise<LaQueMira | null> {
+): Promise<{ cual: LaQueMira; versiones: VueltasDeDrive } | null> {
   if (!(await esCarpetaDelCliente(carpetaId))) return null;
   try {
     const agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
     for (const pieza of agrupadas) {
       if (`${carpetaId}::${pieza.base}` !== piezaId) continue;
+      const escondidos = await escondidosEntre(pieza.versiones.map((v) => v.archivo.id));
+      if (escondidos.size > 0) return null;
       // La vuelta que el cliente tiene delante es la que se le entregó, no la
       // última que hay en Drive: el portal le muestra hasta esa.
-      return laQueMira(pieza, await estadoDe(carpetaId, piezaId));
+      return {
+        cual: laQueMira(pieza, await estadoDe(carpetaId, piezaId)),
+        versiones: pieza.versiones,
+      };
     }
     return null;
   } catch {
     return null;
   }
 }
+
+/** Las vueltas de una pieza, con el archivo de Drive de cada una. */
+type VueltasDeDrive = Array<{ numero: number; archivo: { id: string; mimeType?: string } }>;
 
 /**
  * La vuelta que el cliente tiene delante: **la última que se le entregó**.
@@ -267,15 +300,21 @@ function laQueMira<T extends { name: string; id: string }>(
 export async function moverPieza(
   carpetaId: string,
   piezaId: string,
-  evento: Evento
+  evento: Evento,
+  /**
+   * Qué archivo tenía el cliente en pantalla. Para aprobar: si el equipo
+   * entregó otra vuelta mientras miraba, no se aprueba una que nunca vio.
+   */
+  loQueVe?: { archivo?: string }
 ): Promise<RespuestaDePieza> {
   // Primero quién, después qué. Al revés, un pedido de alguien que no entró
   // igual averiguaría si una pieza existe o no.
   const donde = await quienEntro(carpetaId);
-  if (!donde) return { ok: false, motivo: "No encontramos esa carpeta." };
+  if (!donde.ok) return donde;
 
-  const cual = await piezaDeLaCarpeta(carpetaId, piezaId);
-  if (!cual) return { ok: false, motivo: "No encontramos esa pieza." };
+  const deLaCarpeta = await piezaDeLaCarpeta(carpetaId, piezaId);
+  if (!deLaCarpeta) return { ok: false, motivo: "No encontramos esa pieza." };
+  const { cual, versiones } = deLaCarpeta;
 
   // **`hasOwnProperty` y no `in`.** `in` mira también la cadena de prototipos,
   // así que un evento armado a mano con `tipo: "constructor"` —o `"toString"`,
@@ -308,6 +347,19 @@ export async function moverPieza(
   // trabajo. Mudarla desde acá, en el clic del cliente, le sacaba la decisión
   // a quien tiene que tomarla. (Las piezas viejas sí se mudaban al aprobar.)
   const cambio = await cambiarPieza<string>(carpetaId, piezaId, (actual) => {
+    // **Se aprueba lo que se vio.** La pantalla del cliente es una foto: si el
+    // equipo entregó la V3 mientras él miraba la V2, su «Aprobar» aprobaba la
+    // V3 sin que la hubiera visto nunca. Se compara con lo guardado **ahora**,
+    // adentro de la transición, para que una entrega en el medio también
+    // cuente. Las vueltas de Drive se leyeron antes y valen como constante.
+    if (
+      evento.tipo === "aprobar" &&
+      loQueVe?.archivo !== undefined &&
+      archivoALaVista(versiones, actual) !== loQueVe.archivo
+    ) {
+      return { abort: VERSION_NUEVA };
+    }
+
     const resultado = aplicar(
       {
         estado: actual.estado,
@@ -352,9 +404,13 @@ export async function moverPieza(
   // hacía: los otros cuentan algo que ya pasó; este deja a una pieza esperando
   // una decisión de la agencia. Sin aviso, el cliente quedaba esperando a que
   // alguien entrara a mirar por casualidad.
+  //
+  // **Pedir cambios no avisa.** Avisaba «Pidió cambios» en el momento de tocar
+  // el botón, con la lista todavía vacía: el equipo entraba y no había nada que
+  // leer. Lo pedido le llega junto, cuando el cliente envía la revisión
+  // (`envio_revision`), que es cuando terminó de escribir.
   const AVISAN: Partial<Record<Evento["tipo"], ClaseDeAviso>> = {
     aprobar: "aprobo",
-    pedir_cambios: "pidio_cambios",
     pedir_revision_extra: "pidio_extra",
   };
   const clase = AVISAN[evento.tipo];
@@ -366,6 +422,8 @@ export async function moverPieza(
       cliente: donde.cliente.nombre,
       carpetaId,
       carpeta: donde.nombreDeLaCarpeta,
+      // Para que el aviso le llegue a quien lleva la pieza.
+      piezaId,
       // Cual pieza y de que vuelta. Decia "una pieza" a secas, y con eso el
       // aviso obligaba a entrar a mirar de que estaba hablando.
       detalle:
@@ -378,7 +436,13 @@ export async function moverPieza(
 }
 
 /**
- * Reescribe la lista de cambios de una pieza.
+ * Agrega, corrige o borra un pedido de la lista de cambios de una pieza.
+ *
+ * **Llega la operación, no la lista.** Llegaba la lista entera armada sobre la
+ * foto del navegador y se guardaba tal cual: un pedido que entró desde un
+ * comentario de Drive mientras el cliente escribía se borraba para siempre. La
+ * operación se aplica sobre lo que está guardado ahora (ver
+ * `cambiosDelCliente`).
  *
  * Anotar el primero es pedir cambios y borrar el último es arrepentirse: son
  * las dos únicas veces que tocar la lista mueve la pieza.
@@ -386,65 +450,26 @@ export async function moverPieza(
 export async function guardarCambiosDePieza(
   carpetaId: string,
   piezaId: string,
-  cambios: Cambio[]
+  operacion: OperacionDeCambio
 ): Promise<RespuestaDePieza> {
   const donde = await quienEntro(carpetaId);
-  if (!donde) return { ok: false, motivo: "No encontramos esa carpeta." };
+  if (!donde.ok) return donde;
 
   if (!(await piezaDeLaCarpeta(carpetaId, piezaId))) {
     return { ok: false, motivo: "No encontramos esa pieza." };
   }
 
-  if (!Array.isArray(cambios) || cambios.length > 100) {
-    return { ok: false, motivo: "No pude leer los cambios." };
-  }
-
-  // **Un id, un cambio.** Lo que llega viene armado por el navegador, y dos
-  // entradas con el mismo id —por un reintento, o porque alguien arma el pedido
-  // a mano— romperían la cuenta de que cada cambio es uno: se listarían dos
-  // veces, y la lógica que sigue un pedido copiado de Drive por su id ya no
-  // sabría cuál seguir. Se juntan por id y gana el último texto, que es lo que
-  // el cliente dejó escrito.
-  // **El identificador también se acota, y además tiene que tener forma.** El
-  // texto y la cantidad ya estaban topeados; el id llegaba crudo del navegador
-  // y se guardaba tal cual. Con cien cambios de ids de decenas de kilobytes se
-  // dejaba un documento de pieza enorme, y eso no se paga solo en disco: la
-  // colección entera se lee en cada dibujado del árbol y del tablero.
-  //
-  // Las tres formas que arma la aplicación: el identificador que genera el
-  // portal, `drive:<id>` y `corregido:<id>`.
-  const FORMA_DE_ID = /^(drive:|corregido:)?[A-Za-z0-9_-]{1,100}$/;
-
-  const porId = new Map<string, string>();
-  for (const cambio of cambios) {
-    const texto = String(cambio?.texto ?? "").trim();
-    const id = String(cambio?.id ?? "").slice(0, 120);
-    if (!id || !texto || !FORMA_DE_ID.test(id)) continue;
-    porId.set(id, texto.slice(0, LARGO_MAXIMO));
-  }
-  const recibidos: Cambio[] = [...porId].map(([id, texto]) => ({ id, texto }));
-
-  // Se reescribe sobre el estado que hay ahora, no sobre una foto: si la
-  // agencia entregó una vuelta nueva mientras el cliente escribía, la carrera
-  // no borra ni lo uno ni lo otro.
+  // Se escribe sobre el estado que hay ahora, no sobre una foto: si la agencia
+  // entregó una vuelta nueva mientras el cliente escribía, o entró un pedido
+  // desde Drive, la carrera no borra ni lo uno ni lo otro.
   const cambio = await cambiarPieza<string>(carpetaId, piezaId, (guardada) => {
     if (guardada.enviada) {
       return { abort: "Esta pieza ya se envió: lo escrito queda firme." };
     }
 
-    // **Un pedido que vino de Drive y el cliente corrigió acá, deja de seguir
-    // a Drive.** Lo copiado de un comentario se mantiene al día con lo que diga
-    // el comentario —corregirlo en Drive es lo normal—, así que la carga
-    // siguiente le pisaba al cliente lo que acababa de corregir en el portal,
-    // sin aviso. Si el texto que llega es distinto del guardado, lo escribió el
-    // cliente: pasa a ser un pedido suyo, con un id propio. El comentario sigue
-    // anotado como copiado, así que no vuelve a entrar repetido.
-    const antes = new Map(guardada.cambios.map((c) => [c.id, c.texto]));
-    const limpios = recibidos.map((c) =>
-      vieneDeDrive(c.id) && antes.has(c.id) && antes.get(c.id) !== c.texto
-        ? { ...c, id: `corregido:${idDeDrive(c.id)}` }
-        : c
-    );
+    const siguientes = aplicarOperacion(guardada.cambios, operacion);
+    if (!Array.isArray(siguientes)) return { abort: siguientes.motivo };
+    const limpios: Cambio[] = siguientes;
 
     let estado = guardada.estado;
     let ronda = guardada.ronda;
@@ -498,14 +523,27 @@ export async function enviarRevision(
   soloEsta?: string
 ): Promise<RespuestaDeCarpeta> {
   const donde = await quienEntro(carpetaId);
-  if (!donde) return { ok: false, motivo: "No encontramos esa carpeta." };
+  if (!donde.ok) return donde;
 
   let agrupadas;
+  let escondidos: Set<string>;
   try {
     agrupadas = (await trabajosDeLaCarpeta(carpetaId)).agrupadas;
+    escondidos = await escondidosEntre(
+      agrupadas.flatMap((p) => p.versiones.map((v) => v.archivo.id))
+    );
   } catch {
     return { ok: false, motivo: "No pudimos leer la carpeta. Probá de nuevo." };
   }
+  // **Lo escondido no viaja.** Con la misma regla que el portal y que
+  // `piezaDeLaCarpeta`: una pieza con algún archivo escondido no es del
+  // cliente, así que su revisión no se cierra ni se le avisa al equipo, aunque
+  // tenga cambios anotados de antes de esconderla.
+  const noSeVen = new Set(
+    agrupadas
+      .filter((p) => p.versiones.some((v) => escondidos.has(v.archivo.id)))
+      .map((p) => `${carpetaId}::${p.base}`)
+  );
   const piezas = conSusArchivos(carpetaId, agrupadas);
 
   const estados = await estadosDe(carpetaId, piezas);
@@ -524,6 +562,8 @@ export async function enviarRevision(
   // Que revisó, para el aviso. Se junta acá adentro y no después: la versión
   // es la que miraba **antes** de cerrar la vuelta, y guardada ya no la tiene.
   const revisadas: Array<{ nombre: string; version: number }> = [];
+  /** Cuáles se cerraron: si fue una sola, el aviso va a quien la lleva. */
+  const cerradas: string[] = [];
 
   // Cada pieza se cierra por separado y **con `cambiar`**: sobre el estado que
   // hay ahora, no sobre la foto que leyó `estadosDe`. Si la agencia entregó una
@@ -532,9 +572,20 @@ export async function enviarRevision(
   // leyó antes y vale como constante adentro de la transición.
   for (const id of Object.keys(estados)) {
     if (soloEsta && id !== soloEsta) continue;
+    if (noSeVen.has(id)) continue;
 
     const cambio = await cambiarPieza<string>(carpetaId, id, (guardada) => {
       if (guardada.enviada) return { abort: "ya-enviada" };
+
+      // **Con la lista vacía no se cierra nada.** Una pieza queda en «cambios
+      // marcados» sin un solo pedido —tocó «Pedir cambios» y no escribió, o lo
+      // escrito no llegó a guardarse—, y cerrarla igual le gastaba al cliente
+      // una vuelta de las incluidas por nada, y al equipo le llegaba un pedido
+      // de cambios sin cambios. La pantalla ya no la ofrece; esto es para un
+      // pedido a mano o una pantalla vieja.
+      if (guardada.estado === "cambios_marcados" && guardada.cambios.length === 0) {
+        return { abort: "sin-cambios" };
+      }
 
       const r = aplicar(
         {
@@ -579,6 +630,7 @@ export async function enviarRevision(
 
     if ("pieza" in cambio) {
       aGuardar[id] = cambio.pieza;
+      cerradas.push(id);
       const suya = laVuelta[id];
       if (suya) revisadas.push(suya);
     }
@@ -597,6 +649,9 @@ export async function enviarRevision(
       cliente: donde.cliente.nombre,
       carpetaId,
       carpeta: donde.nombreDeLaCarpeta,
+      // Con una sola pieza, el aviso va a quien la lleva; con varias, a todos.
+      piezaId: cerradas.length === 1 ? cerradas[0] : undefined,
+      // Solo las que se cerraron: las que no viajaron no se nombran.
       detalle: enPalabrasLoRevisado(revisadas),
     });
   }
@@ -628,7 +683,7 @@ export async function escribirComoCliente(
   // llegara como parámetro, un pedido armado a mano podría escribir en la
   // conversación de otro.
   const donde = await quienEntro(carpetaId);
-  if (!donde) return { ok: false, motivo: "No encontramos esa carpeta." };
+  if (!donde.ok) return donde;
 
   const limpio = String(texto ?? "").trim();
   if (!limpio) return { ok: false, motivo: "El mensaje está vacío." };

@@ -18,7 +18,7 @@
 // select y un upsert son dos pedidos, y traer un cliente entero para eso es
 // código que después hay que mantener.
 
-import type { Almacen, Coleccion, Documento } from "@/lib/almacen/contrato";
+import { sinCambios, type Almacen, type Coleccion, type Documento } from "@/lib/almacen/contrato";
 
 /**
  * La llave **de servicio**, no la pública.
@@ -40,26 +40,57 @@ export function supabaseConfigurado(): boolean {
 
 const TABLA = "documentos";
 
-async function pedir(
+/**
+ * Cuánto se espera a Supabase antes de darlo por perdido.
+ *
+ * **Sin tope, una base lenta colgaba la pantalla entera** hasta que la
+ * plataforma cortaba la función —en Netlify, a los diez segundos o más—, con
+ * una página en blanco y sin decir qué pasó. Con tope, el pedido falla con un
+ * error que dice qué fue, a tiempo para que la pantalla lo muestre.
+ *
+ * Escribir tiene más margen que leer: cortar una escritura que la base ya
+ * estaba haciendo deja la duda de si quedó o no, y eso es peor que esperar.
+ */
+const ESPERA_LEER_MS = 8_000;
+const ESPERA_ESCRIBIR_MS = 15_000;
+
+/** Lo que contestó la base, con los encabezados: el conteo viaja ahí. */
+async function pedirConEncabezados(
   ruta: string,
   opciones: RequestInit & { prefer?: string } = {}
-): Promise<unknown> {
+): Promise<{ datos: unknown; encabezados: Headers }> {
   const cred = credenciales();
   if (!cred) throw new Error("Faltan SUPABASE_URL y SUPABASE_SERVICE_KEY.");
 
   const { prefer, ...resto } = opciones;
-  const r = await fetch(`${cred.url}/rest/v1/${ruta}`, {
-    ...resto,
-    headers: {
-      apikey: cred.llave,
-      Authorization: `Bearer ${cred.llave}`,
-      "Content-Type": "application/json",
-      ...(prefer ? { Prefer: prefer } : {}),
-      ...resto.headers,
-    },
-    // Lo que se guarda nunca se cachea: el sentido de leerlo es lo último.
-    cache: "no-store",
-  });
+  const lee = (resto.method ?? "GET") === "GET";
+  const espera = lee ? ESPERA_LEER_MS : ESPERA_ESCRIBIR_MS;
+  let r: Response;
+  try {
+    r = await fetch(`${cred.url}/rest/v1/${ruta}`, {
+      ...resto,
+      headers: {
+        apikey: cred.llave,
+        Authorization: `Bearer ${cred.llave}`,
+        "Content-Type": "application/json",
+        ...(prefer ? { Prefer: prefer } : {}),
+        ...resto.headers,
+      },
+      // Lo que se guarda nunca se cachea: el sentido de leerlo es lo último.
+      cache: "no-store",
+      signal: resto.signal ?? AbortSignal.timeout(espera),
+    });
+  } catch (error) {
+    // El corte por tiempo llega como un `TimeoutError` que no dice de qué:
+    // se dice acá, para que el registro cuente que fue la base.
+    if ((error as { name?: string })?.name === "TimeoutError") {
+      throw new Error(
+        `Supabase no contestó en ${espera / 1000} s (${lee ? "leyendo" : "escribiendo"}).`,
+        { cause: error }
+      );
+    }
+    throw error;
+  }
 
   if (!r.ok) {
     const detalle = await r.text().catch(() => "");
@@ -73,7 +104,14 @@ async function pedir(
   }
   // Un DELETE o un upsert sin `return=representation` no traen cuerpo.
   const texto = await r.text();
-  return texto ? JSON.parse(texto) : null;
+  return { datos: texto ? JSON.parse(texto) : null, encabezados: r.headers };
+}
+
+async function pedir(
+  ruta: string,
+  opciones: RequestInit & { prefer?: string } = {}
+): Promise<unknown> {
+  return (await pedirConEncabezados(ruta, opciones)).datos;
 }
 
 type Fila = { id: string; datos: unknown };
@@ -123,27 +161,82 @@ function esFuncionQueFalta(error: unknown): boolean {
  * viene así por omisión). Con un solo pedido, el día que una colección pasaba
  * de mil lo más nuevo desaparecía de `todo()` —el orden es por creación— y
  * `uno()` lo seguía encontrando: lo que se veía y lo que estaba guardado
- * dejaban de coincidir. Se pide de a mil y se sigue hasta que vuelva una
- * página incompleta. Si alguien bajara «Max rows» por debajo de esto, las
- * páginas volverían cortas y se volvería a perder lo del final: no tocarlo.
+ * dejaban de coincidir. Se pide de a mil, y si alguien bajara «Max rows» por
+ * debajo de esto, `leerPaginado` lo nota por el conteo y falla en vez de
+ * perder lo del final.
  */
 const PAGINA = 1000;
 
 /**
- * Todas las filas de una consulta, página por página.
+ * El total que dice `Content-Range` —lo que va después de la barra en
+ * `0-999/5000`—, o `null` si no vino o la base no lo sabe (un asterisco).
+ */
+function totalDe(encabezados: Headers): number | null {
+  const rango = encabezados.get("content-range");
+  const total = rango?.split("/")[1];
+  if (total === undefined || total === "*") return null;
+  const n = Number(total);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * Todas las filas de una consulta, **con las páginas pedidas a la vez**.
+ *
+ * Iban de a una, esperando cada página para pedir la siguiente: cinco mil
+ * piezas eran cinco viajes en fila. Ahora la primera pide además el conteo
+ * (`Prefer: count=exact`), y con eso se sabe cuántas faltan y salen todas
+ * juntas.
+ *
+ * **El conteo es también la guarda.** Antes se seguía «hasta que vuelva una
+ * página incompleta», y si alguien bajaba «Max rows» por debajo de `PAGINA`
+ * la primera ya volvía corta y la lectura terminaba ahí, callada, con lo del
+ * final perdido. Ahora, si lo leído no suma lo que la base dijo que había, se
+ * vuelve a intentar una vez —alguien pudo escribir en el medio— y si sigue sin
+ * cerrar, falla con el motivo: mostrar menos de lo que hay como si fuera todo
+ * es la peor forma de fallar.
  *
  * El orden lleva el `id` de desempate: dos filas creadas en el mismo instante
  * podrían cambiar de lugar entre un pedido y el siguiente, y una se repetiría
  * mientras otra se pierde.
  */
 async function leerPaginado(consulta: string): Promise<Fila[]> {
-  const todas: Fila[] = [];
-  for (let desde = 0; ; desde += PAGINA) {
-    const pagina = ((await pedir(
-      `${consulta}&order=creado.asc,id.asc&limit=${PAGINA}&offset=${desde}`
-    )) ?? []) as Fila[];
-    todas.push(...pagina);
-    if (pagina.length < PAGINA) return todas;
+  const pagina = (desde: number, prefer?: string) =>
+    pedirConEncabezados(
+      `${consulta}&order=creado.asc,id.asc&limit=${PAGINA}&offset=${desde}`,
+      prefer ? { prefer } : {}
+    );
+
+  for (let intento = 0; ; intento++) {
+    const primera = await pagina(0, "count=exact");
+    const filas = (primera.datos ?? []) as Fila[];
+    const total = totalDe(primera.encabezados);
+
+    // Sin conteo —un PostgREST que no lo manda— se sigue como antes: página
+    // por página hasta que vuelva una incompleta.
+    if (total === null) {
+      const todas = [...filas];
+      for (let desde = PAGINA, ultima = filas; ultima.length === PAGINA; desde += PAGINA) {
+        ultima = ((await pagina(desde)).datos ?? []) as Fila[];
+        todas.push(...ultima);
+      }
+      return todas;
+    }
+
+    const resto = await Promise.all(
+      Array.from({ length: Math.max(0, Math.ceil(total / PAGINA) - 1) }, (_, i) =>
+        pagina((i + 1) * PAGINA).then((r) => (r.datos ?? []) as Fila[])
+      )
+    );
+    const todas = [...filas, ...resto.flat()];
+    if (todas.length === total) return todas;
+
+    if (intento >= 1) {
+      throw new Error(
+        `Supabase dijo que había ${total} filas y llegaron ${todas.length}. ` +
+          `Si «Max rows» (Settings → API) está por debajo de ${PAGINA}, hay que ` +
+          `volver a subirlo: con menos, cada página llega cortada.`
+      );
+    }
   }
 }
 
@@ -335,7 +428,15 @@ export const enSupabase: Almacen = {
             | Array<{ datos: unknown; version: number }>
             | null;
           const fila = filas?.[0];
-          const nuevo = como(fila && valido(fila.datos) ? fila.datos : undefined);
+          const recibido = fila && valido(fila.datos) ? fila.datos : undefined;
+          const antes = JSON.stringify(recibido);
+          const nuevo = como(recibido);
+
+          // **Lo mismo que recibió no se escribe.** Con una fila que no valida,
+          // `como` recibe `undefined`; si contesta `undefined` —«no toco
+          // nada»— eso era un DELETE de una fila que existía. Y si no cambió
+          // nada, tampoco hace falta subirle la versión.
+          if (sinCambios(antes, nuevo)) return nuevo;
 
           // No estaba. Se inserta **sin** permitir que pise: si otro la creó
           // mientras tanto, la base contesta 409 y se vuelve a leer.

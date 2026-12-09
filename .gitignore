@@ -64,3 +64,10 @@ next-env.d.ts
 # maquina.
 /AUDIT-VISUAL.md
 /audit-screenshots/
+
+# La migración a Supabase: `.env.migracion` tiene las llaves de PRODUCCIÓN
+# (ya lo tapa `.env*`, pero se dice por su nombre para que nadie lo saque sin
+# querer), y `migracion/` guarda la copia previa y los manifiestos, que son
+# la base entera —claves, chats, clientes—. Ninguno va al repositorio.
+.env.migracion
+/migracion/

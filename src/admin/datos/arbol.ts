@@ -24,7 +24,9 @@ import {
   esCarpetaDeFacturas,
   esCarpetaReservada,
   escondidosEntre,
+  lectorDeAjustes,
 } from "@/lib/ajustes";
+import { esEntregable } from "@/lib/entregable";
 import { nombresDelEquipo } from "@/lib/equipo";
 import { subcarpetasDe } from "@/lib/google";
 import { estadosDe, type EstadoDePieza } from "@/lib/piezas";
@@ -161,6 +163,11 @@ export type NodoArchivo = {
   /** Si el cliente lo ve. Se apaga y se prende igual que una carpeta. */
   visible: boolean;
   /**
+   * Si el cliente la puede ver en su portal: visible y con alguna vuelta que
+   * sea imagen o PDF. Lo que no, no se entrega (ver `esEntregable`).
+   */
+  entregable: boolean;
+  /**
    * Los archivos de Drive de esta pieza: todas sus vueltas.
    *
    * Un renglón del árbol es **una pieza**, no un archivo: «9304.jpeg» y
@@ -278,7 +285,9 @@ export type Heredado = { dias: number; responsable: string | null };
 function cuentasDe(
   conArchivos: Array<{ id: string; version: number }>,
   estados: Record<string, EstadoDePieza>,
-  sinAsignar: number
+  sinAsignar: number,
+  /** Las que el cliente puede ver: solo esas se le pueden entregar. */
+  lasVe: ReadonlySet<string>
 ): Omit<ResumenDeCarpeta, "subcarpetas"> {
   const suyas = Object.values(estados);
   const terminadas = suyas.filter((p) => !sigueEnJuego(p.estado)).length;
@@ -291,9 +300,15 @@ function cuentasDe(
     terminadas,
     // Una vuelta sin asignar también es algo listo que no le llegó al
     // cliente: le falta que alguien diga de qué es, y entregarla.
+    //
+    // **Lo que el cliente no ve no cuenta.** Un `.ai` de trabajo o una pieza
+    // escondida decían «Entregar 2» donde al cliente le iba a llegar una, y
+    // el botón no se apagaba nunca.
     sinEntregar:
-      conArchivos.filter(({ id, version }) =>
-        hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
+      conArchivos.filter(
+        ({ id, version }) =>
+          lasVe.has(id) &&
+          hayAlgoParaEntregar(estados[id].estado, version, estados[id].versionEntregada)
       ).length + sinAsignar,
   };
 }
@@ -339,13 +354,17 @@ async function subcarpetasDeCarpeta(
   // quien lleva cada carpeta se pedían **adentro** del `map`, o sea un
   // documento por carpeta: en Supabase, dos viajes de red por renglón para
   // dibujar una lista. Los plazos y los responsables ya se pedían así.
-  const [propios, responsables, ajustesDeTodas, nombres, heredado] = await Promise.all([
-    plazosDe(ids),
-    responsablesDe(ids),
-    ajustesDeVarias(ids),
-    nombresDelEquipo(),
-    enCamino,
-  ]);
+  const [propios, responsables, ajustesDeTodas, nombres, heredado, ajustesDe] =
+    await Promise.all([
+      plazosDe(ids),
+      responsablesDe(ids),
+      ajustesDeVarias(ids),
+      nombresDelEquipo(),
+      enCamino,
+      // Para lo escondido de las piezas de cada una: es la misma lectura que
+      // la de arriba, recordada en el pedido.
+      lectorDeAjustes(),
+    ]);
 
   return Promise.all(
     carpetas.map(async (carpeta): Promise<NodoCarpeta> => {
@@ -399,10 +418,18 @@ async function subcarpetasDeCarpeta(
       const { agrupadas, pendientes } = trabajos;
       const suyasConArchivos = conSusArchivos(carpeta.id, agrupadas);
       const estados = await estadosDe(carpeta.id, suyasConArchivos);
+      const escondidas = new Set(
+        agrupadas
+          .flatMap((p) => p.versiones.map((v) => v.archivo.id))
+          .filter((id) => !ajustesDe(id).visible)
+      );
+      const lasVe = new Set(
+        suyasConArchivos.filter((_, i) => esEntregable(agrupadas[i], escondidas)).map((p) => p.id)
+      );
 
       return {
         ...base,
-        ...cuentasDe(suyasConArchivos, estados, pendientes.length),
+        ...cuentasDe(suyasConArchivos, estados, pendientes.length, lasVe),
         subcarpetas: adentro.length,
       };
     })
@@ -521,6 +548,7 @@ async function archivosDeCarpeta(
       // Si alguna vuelta está escondida, la pieza se muestra como escondida:
       // mitad visible y mitad no es un estado que nadie quiso.
       visible: !suyos.some((a) => escondidos.has(a)),
+      entregable: esEntregable(pieza, escondidos),
       archivos: suyos,
       enlaceDrive: ultima.webViewLink,
       modificado: ultima.modifiedTime,
@@ -547,5 +575,10 @@ async function archivosDeCarpeta(
     };
   });
 
-  return { archivos, pendientes, cuentas: cuentasDe(conArchivos, estados, sinAsignar.length) };
+  const lasVe = new Set(archivos.filter((a) => a.entregable).map((a) => a.id));
+  return {
+    archivos,
+    pendientes,
+    cuentas: cuentasDe(conArchivos, estados, sinAsignar.length, lasVe),
+  };
 }

@@ -107,13 +107,23 @@ export function Entregar({
   function entregar() {
     setError(null);
     empezar(async () => {
-      const r = await entregarCarpeta(
-        carpetaId,
-        piezaId,
-        // Solo se manda si se cambió: entregar sin tocar nada no tiene por qué
-        // escribir un plazo donde no había ninguno puesto a mano.
-        diasElegidos === dias ? undefined : diasElegidos
-      );
+      // **Con `catch`.** Un error adentro de la transición —la red cortada,
+      // el servidor que no contesta— subía a la página de error y se llevaba
+      // la pantalla entera, con la pregunta de entregar abierta. Se dice acá,
+      // debajo de los botones, como cualquier otro motivo.
+      let r: Awaited<ReturnType<typeof entregarCarpeta>>;
+      try {
+        r = await entregarCarpeta(
+          carpetaId,
+          piezaId,
+          // Solo se manda si se cambió: entregar sin tocar nada no tiene por
+          // qué escribir un plazo donde no había ninguno puesto a mano.
+          diasElegidos === dias ? undefined : diasElegidos
+        );
+      } catch {
+        setError("No se pudo entregar. Probá de nuevo.");
+        return;
+      }
       if (r.ok) {
         setConfirmando(false);
         if (r.avisar) setRecienEntregado({ avisar: r.avisar, cuantas: r.entregadas });

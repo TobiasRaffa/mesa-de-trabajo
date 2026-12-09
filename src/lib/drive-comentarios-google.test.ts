@@ -23,15 +23,20 @@ import {
   metadatosArchivo,
   moverArchivo,
   olvidarDrive,
+  esQueNoEsta,
 } from "@/lib/google";
 
 type Contestar = (url: string, init?: RequestInit) => Promise<Response> | Response;
 
-const json = (cuerpo: unknown, status = 200) =>
+const json = (cuerpo: unknown, status = 200, encabezados: Record<string, string> = {}) =>
   new Response(JSON.stringify(cuerpo), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...encabezados },
   });
+
+/** Un fallo que `aDrive` reintenta, pidiendo volver ya: la prueba no espera. */
+const frenado = (status: number, cuerpo: unknown = { error: { message: "frená" } }) =>
+  json(cuerpo, status, { "Retry-After": "0" });
 
 /** Los pedidos a Drive que se hicieron, sin contar los del token. */
 let pedidos: Array<{ url: string; metodo: string }> = [];
@@ -128,7 +133,8 @@ describe("los comentarios de un archivo", () => {
     conDrive(() => {
       if (primera) {
         primera = false;
-        return json({ error: { message: "demasiados pedidos" } }, 429);
+        // Uno que no se reintenta: lo que se prueba es la memoria.
+        return json({ error: { message: "pedido inválido" } }, 400);
       }
       return json({ comments: [crudo("c1")] });
     });
@@ -169,10 +175,108 @@ describe("los comentarios de un archivo", () => {
     // Media lista presentada como la lista entera es la misma mentira que
     // cortar en cien.
     conDrive((url) => {
-      if (url.includes("pageToken=p2")) return json({ error: { message: "se cayó" } }, 503);
+      if (url.includes("pageToken=p2")) return frenado(503);
       return json({ comments: [crudo("c1")], nextPageToken: "p2" });
     });
 
     expect((await leerComentarios("f1")).ok).toBe(false);
+  });
+});
+
+describe("cuando Google frena", () => {
+  const limite = (reason: string) => ({
+    error: { code: 403, message: "límite", errors: [{ domain: "usageLimits", reason }] },
+  });
+
+  it("un 429 se reintenta, y la segunda vez contesta", async () => {
+    let veces = 0;
+    conDrive(() => (++veces === 1 ? frenado(429) : json({ comments: [] })));
+
+    expect(await comentariosDeArchivo("f1")).toEqual([]);
+    expect(veces).toBe(2);
+  });
+
+  it("un 403 por límite se reintenta; uno de permiso, no", async () => {
+    let veces = 0;
+    conDrive(() =>
+      ++veces === 1 ? frenado(403, limite("userRateLimitExceeded")) : json({ comments: [] })
+    );
+    expect(await comentariosDeArchivo("f1")).toEqual([]);
+    expect(veces).toBe(2);
+
+    veces = 0;
+    conDrive(() => {
+      veces++;
+      return json({ error: { code: 403, message: "sin permiso", errors: [{ reason: "forbidden" }] } }, 403);
+    });
+    expect(await comentariosDeArchivo("f2")).toBeNull();
+    expect(veces).toBe(1);
+  });
+
+  it("se rinde a los dos reintentos", async () => {
+    let veces = 0;
+    conDrive(() => {
+      veces++;
+      return frenado(500);
+    });
+    expect(await comentariosDeArchivo("f1")).toBeNull();
+    expect(veces).toBe(3);
+  });
+
+  // Tomado por «no está», escondía la pieza de su carpeta como si la hubieran
+  // borrado, justo cuando hay más carga.
+  it("un 403 por límite no es «el archivo no existe»", async () => {
+    conDrive(() => frenado(403, limite("rateLimitExceeded")));
+    const error = await metadatosArchivo("f1").catch((e) => e);
+    expect(esQueNoEsta(error)).toBe(false);
+
+    olvidarDrive();
+    conDrive(() => json({ error: { code: 404, message: "no está" } }, 404));
+    expect(esQueNoEsta(await metadatosArchivo("f2").catch((e) => e))).toBe(true);
+  });
+
+  it("no hay más de doce pedidos en el aire a la vez", async () => {
+    let enVuelo = 0;
+    let maximo = 0;
+    conDrive(async (url) => {
+      enVuelo++;
+      maximo = Math.max(maximo, enVuelo);
+      await new Promise((r) => setTimeout(r, 5));
+      enVuelo--;
+      return json({ id: url, name: "x", mimeType: "image/png" });
+    });
+
+    await Promise.all(Array.from({ length: 40 }, (_, i) => metadatosArchivo(`f${i}`)));
+
+    expect(aDrive("/files/")).toHaveLength(40);
+    expect(maximo).toBe(12);
+  });
+});
+
+describe("lo que se usa para autorizar se recuerda poco", () => {
+  // Las carpetas madre de un archivo deciden si un cliente puede bajarlo, y
+  // mover algo afuera, en Drive, no avisa. Con dos minutos, lo movido de un
+  // cliente a otro se le seguía sirviendo al de antes ese tanto.
+  afterEach(() => vi.useRealTimers());
+
+  it("los datos de un archivo, medio minuto; los listados, dos", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    conDrive((url) =>
+      url.includes("/files?")
+        ? json({ files: [] })
+        : json({ id: "f1", name: "f1", mimeType: "image/png", parents: ["A"] })
+    );
+
+    await metadatosArchivo("f1");
+    await subcarpetasDe("A");
+    vi.setSystemTime(Date.now() + 20_000);
+    await metadatosArchivo("f1");
+    expect(aDrive("/files/f1")).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + 15_000);
+    await metadatosArchivo("f1");
+    await subcarpetasDe("A");
+    expect(aDrive("/files/f1"), "Lo que autoriza quedó recordado de más").toHaveLength(2);
+    expect(aDrive("/files?")).toHaveLength(1);
   });
 });
